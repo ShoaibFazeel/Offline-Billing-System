@@ -21,14 +21,14 @@ function importAllData(db, data, { generateId, ensureItemsHaveIds, toIsoDate }) 
     }
 
     const insertProduct = db.prepare(
-      "INSERT INTO products(_id,productName,productPrice,purchasePrice,quantity,hasInfiniteQuantity,companyName,containerSize) VALUES(?,?,?,?,?,?,?,?)"
+      "INSERT INTO products(_id,productName,productPrice,purchasePrice,quantity,hasInfiniteQuantity,companyName,containerSize,batchNumber,codeNumber) VALUES(?,?,?,?,?,?,?,?,?,?)"
     )
     for (const product of data.products) {
       insertProduct.run(
         product._id || generateId(), product.productName || "", Number(product.productPrice) || 0,
         Number(product.purchasePrice != null ? product.purchasePrice : product.productPrice) || 0,
         Number(product.quantity) || 0, product.hasInfiniteQuantity === false ? 0 : 1,
-        product.companyName || "", product.containerSize || ""
+        product.companyName || "", product.containerSize || "", product.batchNumber || "", product.codeNumber || ""
       )
     }
 

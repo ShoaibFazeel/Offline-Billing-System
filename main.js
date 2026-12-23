@@ -30,7 +30,9 @@ function createSchema() {
       quantity INTEGER DEFAULT 0,
       hasInfiniteQuantity INTEGER DEFAULT 1,
       companyName TEXT DEFAULT '',
-      containerSize TEXT DEFAULT ''
+      containerSize TEXT DEFAULT '',
+      batchNumber TEXT DEFAULT '',
+      codeNumber TEXT DEFAULT ''
     );
     CREATE INDEX IF NOT EXISTS idx_products_name ON products(productName);
 
@@ -90,6 +92,12 @@ function createSchema() {
       data TEXT DEFAULT '{}'
     );
   `)
+
+  // Added after the first releases, so existing databases need the columns added
+  const productColumns = queryAll("PRAGMA table_info(products)").map((column) => column.name)
+  for (const column of ["batchNumber", "codeNumber"]) {
+    if (!productColumns.includes(column)) db.exec(`ALTER TABLE products ADD COLUMN ${column} TEXT DEFAULT ''`)
+  }
 }
 
 function toIsoDate(value) {
@@ -379,8 +387,8 @@ ipcMain.handle("get-products", async (event, opts = {}) => {
   let fromWhere = "FROM products"
   const params = []
   if (search) {
-    fromWhere += " WHERE productName LIKE ? OR companyName LIKE ?"
-    params.push(`%${search}%`, `%${search}%`)
+    fromWhere += " WHERE productName LIKE ? OR companyName LIKE ? OR codeNumber LIKE ?"
+    params.push(`%${search}%`, `%${search}%`, `%${search}%`)
   }
   return queryPaginated({ fromWhere, params, orderBy: "productName ASC", limit, offset, parseRow: parseProduct })
 })
@@ -395,17 +403,19 @@ ipcMain.handle("add-product", async (event, product) => {
     hasInfiniteQuantity: product.hasInfiniteQuantity === false ? 0 : 1,
     companyName: product.companyName || "",
     containerSize: product.containerSize || "",
+    batchNumber: product.batchNumber || "",
+    codeNumber: product.codeNumber || "",
   }
   run(
-    "INSERT INTO products(_id,productName,productPrice,purchasePrice,quantity,hasInfiniteQuantity,companyName,containerSize) VALUES(?,?,?,?,?,?,?,?)",
-    [p._id, p.productName, p.productPrice, p.purchasePrice, p.quantity, p.hasInfiniteQuantity, p.companyName, p.containerSize]
+    "INSERT INTO products(_id,productName,productPrice,purchasePrice,quantity,hasInfiniteQuantity,companyName,containerSize,batchNumber,codeNumber) VALUES(?,?,?,?,?,?,?,?,?,?)",
+    [p._id, p.productName, p.productPrice, p.purchasePrice, p.quantity, p.hasInfiniteQuantity, p.companyName, p.containerSize, p.batchNumber, p.codeNumber]
   )
   return parseProduct(queryOne("SELECT * FROM products WHERE _id = ?", [p._id]))
 })
 
 ipcMain.handle("update-product", async (event, product) => {
   run(
-    "UPDATE products SET productName=?,productPrice=?,purchasePrice=?,quantity=?,hasInfiniteQuantity=?,companyName=?,containerSize=? WHERE _id=?",
+    "UPDATE products SET productName=?,productPrice=?,purchasePrice=?,quantity=?,hasInfiniteQuantity=?,companyName=?,containerSize=?,batchNumber=?,codeNumber=? WHERE _id=?",
     [
       product.productName || "",
       Number(product.productPrice) || 0,
@@ -414,6 +424,8 @@ ipcMain.handle("update-product", async (event, product) => {
       product.hasInfiniteQuantity === false ? 0 : 1,
       product.companyName || "",
       product.containerSize || "",
+      product.batchNumber || "",
+      product.codeNumber || "",
       product._id,
     ]
   )
@@ -443,10 +455,12 @@ ipcMain.handle("import-products", async (event, products) => {
         hasInfiniteQuantity: product.hasInfiniteQuantity === false ? 0 : 1,
         companyName: product.companyName || "",
         containerSize: product.containerSize || "",
+        batchNumber: product.batchNumber || "",
+        codeNumber: product.codeNumber || "",
       }
       run(
-        "INSERT OR REPLACE INTO products(_id,productName,productPrice,purchasePrice,quantity,hasInfiniteQuantity,companyName,containerSize) VALUES(?,?,?,?,?,?,?,?)",
-        [p._id, p.productName, p.productPrice, p.purchasePrice, p.quantity, p.hasInfiniteQuantity, p.companyName, p.containerSize]
+        "INSERT OR REPLACE INTO products(_id,productName,productPrice,purchasePrice,quantity,hasInfiniteQuantity,companyName,containerSize,batchNumber,codeNumber) VALUES(?,?,?,?,?,?,?,?,?,?)",
+        [p._id, p.productName, p.productPrice, p.purchasePrice, p.quantity, p.hasInfiniteQuantity, p.companyName, p.containerSize, p.batchNumber, p.codeNumber]
       )
     }
   })()
@@ -667,9 +681,13 @@ ipcMain.handle("get-bills", async (event, opts = {}) => {
   const totalAmountRow = queryOne(`SELECT COALESCE(SUM(totalAmount), 0) as totalAmount ${fromWhere}`, params)
   if (Array.isArray(paginatedResult)) return paginatedResult
 
+  // All bills, whatever the search and date filters are
+  const overallAmountRow = queryOne("SELECT COALESCE(SUM(totalAmount), 0) as totalAmount FROM bills")
+
   return {
     ...paginatedResult,
     totalAmount: Number(totalAmountRow?.totalAmount || 0),
+    overallAmount: Number(overallAmountRow?.totalAmount || 0),
   }
 })
 
@@ -698,7 +716,15 @@ ipcMain.handle("get-dashboard-stats", async () => {
 })
 
 ipcMain.handle("get-bill", async (event, billId) => {
-  return parseBill(queryOne("SELECT * FROM bills WHERE _id = ?", [billId]))
+  const bill = parseBill(queryOne("SELECT * FROM bills WHERE _id = ?", [billId]))
+  // Older bills were saved without these details, so take them from the inventory
+  for (const item of bill?.items || []) {
+    const product = queryOne("SELECT companyName, containerSize, batchNumber, codeNumber FROM products WHERE _id = ?", [item.productId])
+    for (const field of ["companyName", "containerSize", "batchNumber", "codeNumber"]) {
+      item[field] = item[field] || product?.[field] || ""
+    }
+  }
+  return bill
 })
 
 ipcMain.handle("get-latest-bill", async () => {
@@ -888,7 +914,29 @@ ipcMain.handle("import-bills", async (event, bills) => {
 // ─────────────────────────────────────────────────────────────────
 // CLIENT-PRODUCT HISTORY
 // ─────────────────────────────────────────────────────────────────
-ipcMain.handle("get-client-product", async (event, { clientId, productId }) => {
+/** What the client was last given for a product. excludeBillId skips the bill being edited. */
+ipcMain.handle("get-client-product", async (event, { clientId, productId, excludeBillId = "" }) => {
+  const lastItem = queryOne(
+    `SELECT item.value AS data
+     FROM bills, json_each(CASE WHEN json_valid(bills.items) THEN bills.items ELSE '[]' END) AS item
+     WHERE bills.clientId = ? AND bills._id <> ?
+       AND json_extract(item.value, '$.productId') = ?
+       AND NOT COALESCE(json_extract(item.value, '$.isBonus'), 0)
+     ORDER BY bills.billDate DESC, bills.billId DESC
+     LIMIT 1`,
+    [clientId, excludeBillId, productId]
+  )
+  if (lastItem) {
+    const { rate, discount, extraDiscount, quantity } = JSON.parse(lastItem.data)
+    return {
+      rate: Number(rate) || 0,
+      discount: Number(discount) || 0,
+      extraDiscount: Number(extraDiscount) || 0,
+      quantity: Number(quantity) || 0,
+    }
+  }
+
+  // No bill left to look at: use the stored price history, which has no quantity
   const row = queryOne("SELECT * FROM client_products WHERE clientId=? AND productId=?", [clientId, productId])
   if (!row) return null
   return { ...row, rate: Number(row.rate), discount: Number(row.discount), extraDiscount: Number(row.extraDiscount) }

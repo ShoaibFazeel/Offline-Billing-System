@@ -5,6 +5,14 @@ import { useNavigate } from "react-router-dom"
 import toast from "react-hot-toast"
 import { useDropdownData } from "../hooks/useLazyData"
 import dataService, { getBillSaveErrorMessage } from "../services/DataService"
+import {
+  BillItemCard,
+  ClearListButton,
+  LastQuantityButton,
+  ProductDetails,
+  ProductPrices,
+  useLastPurchase,
+} from "./BillItemHelpers"
 import configService from "../services/ConfigService"
 
 // Helper function to generate a unique ID
@@ -47,6 +55,8 @@ function BillGeneration() {
     productName: "",
     companyName: "",
     containerSize: "",
+    batchNumber: "",
+    codeNumber: "",
     quantity: 1,
     rate: 0,
     discount: 0,
@@ -58,6 +68,8 @@ function BillGeneration() {
 
   // List of added items in the bill
   const [billItems, setBillItems] = useState([])
+
+  const lastPurchase = useLastPurchase(selectedClient?._id, currentItem.productId)
 
   const [billTotal, setBillTotal] = useState(0)
   const [productSearchTerm, setProductSearchTerm] = useState("")
@@ -324,6 +336,8 @@ function BillGeneration() {
       productName: product.productName,
       companyName: product.companyName || "",
       containerSize: product.containerSize || "",
+      batchNumber: product.batchNumber || "",
+      codeNumber: product.codeNumber || "",
       rate,
       discount,
       extraDiscount,
@@ -439,6 +453,8 @@ function BillGeneration() {
       productName: "",
       companyName: "",
       containerSize: "",
+      batchNumber: "",
+      codeNumber: "",
       quantity: 1,
       rate: 0,
       discount: 0,
@@ -489,6 +505,8 @@ function BillGeneration() {
         productName: "",
         companyName: "",
         containerSize: "",
+        batchNumber: "",
+        codeNumber: "",
         quantity: 1,
         rate: 0,
         discount: 0,
@@ -511,6 +529,8 @@ function BillGeneration() {
         productName: "",
         companyName: "",
         containerSize: "",
+        batchNumber: "",
+        codeNumber: "",
         quantity: 1,
         rate: 0,
         discount: 0,
@@ -542,6 +562,8 @@ function BillGeneration() {
         productName: "",
         companyName: "",
         containerSize: "",
+        batchNumber: "",
+        codeNumber: "",
         quantity: 1,
         rate: 0,
         discount: 0,
@@ -554,6 +576,32 @@ function BillGeneration() {
       setEditingItemIndex(editingItemIndex - 1)
     }
     toast.success("Item removed from bill")
+  }
+
+  const clearBillItems = () => {
+    setBillItems([])
+    setAddedItemsSearchTerm("")
+    if (editingItemIndex !== null) {
+      setEditingItemIndex(null)
+      setCurrentItem({
+        id: Date.now(),
+        _id: generateUniqueId(),
+        productId: "",
+        productName: "",
+        companyName: "",
+        containerSize: "",
+        batchNumber: "",
+        codeNumber: "",
+        quantity: 1,
+        rate: 0,
+        discount: 0,
+        extraDiscount: 0,
+        total: 0,
+        isBonus: false,
+        bonusItems: [],
+      })
+    }
+    toast.success("All items removed from bill")
   }
 
   const editItemFromBill = (index) => {
@@ -573,6 +621,8 @@ function BillGeneration() {
         productName: "",
         companyName: "",
         containerSize: "",
+        batchNumber: "",
+        codeNumber: "",
         quantity: 1,
         rate: 0,
         discount: 0,
@@ -627,6 +677,8 @@ function BillGeneration() {
       productName: product.productName,
       companyName: product.companyName || "",
       containerSize: product.containerSize || "",
+      batchNumber: product.batchNumber || "",
+      codeNumber: product.codeNumber || "",
       rate: product.productPrice,
       availableQuantity: product.hasInfiniteQuantity !== false ? Number.POSITIVE_INFINITY : product.quantity,
       hasInfiniteQuantity: product.hasInfiniteQuantity !== false,
@@ -724,6 +776,8 @@ function BillGeneration() {
       productName: "",
       companyName: "",
       containerSize: "",
+      batchNumber: "",
+      codeNumber: "",
       rate: 0,
       discount: 0,
       extraDiscount: 0,
@@ -742,6 +796,8 @@ function BillGeneration() {
       productName: "",
       companyName: "",
       containerSize: "",
+      batchNumber: "",
+      codeNumber: "",
       rate: 0,
       discount: 0,
       total: 0,
@@ -773,7 +829,8 @@ function BillGeneration() {
       const product = products[i]
       if (
         (product.productName && product.productName.toLowerCase().includes(term)) ||
-        (product.companyName && product.companyName.toLowerCase().includes(term))
+        (product.companyName && product.companyName.toLowerCase().includes(term)) ||
+        (product.codeNumber && product.codeNumber.toLowerCase().includes(term))
       ) {
         matches.push(product)
         if (matches.length >= maxLimit) break
@@ -1077,6 +1134,10 @@ function BillGeneration() {
           _id: item._id || generateUniqueId(),
           productId: item.productId,
           productName: item.productName,
+          companyName: item.companyName || "",
+          containerSize: item.containerSize || "",
+          batchNumber: item.batchNumber || "",
+          codeNumber: item.codeNumber || "",
           quantity: item.quantity,
           rate: item.rate,
           discount: item.discount,
@@ -1093,6 +1154,10 @@ function BillGeneration() {
               _id: bonusItem._id || generateUniqueId(),
               productId: bonusItem.productId,
               productName: bonusItem.productName,
+              companyName: bonusItem.companyName || "",
+              containerSize: bonusItem.containerSize || "",
+              batchNumber: bonusItem.batchNumber || "",
+              codeNumber: bonusItem.codeNumber || "",
               quantity: bonusItem.quantity,
               rate: bonusItem.rate,
               discount: bonusItem.discount,
@@ -1437,6 +1502,7 @@ function BillGeneration() {
             <span className="px-3 py-1 bg-blue-50 text-blue-700 text-xs font-bold rounded-full border border-blue-200">
               {billItems.length} {billItems.length === 1 ? "item" : "items"}
             </span>
+            <ClearListButton itemCount={billItems.length} onClear={clearBillItems} />
           </div>
 
           {/* Action button to trigger modal */}
@@ -1496,13 +1562,7 @@ function BillGeneration() {
                             )}
                             <span className={isBonusItem ? "text-emerald-950 font-bold" : ""}>{item.productName}</span>
                           </div>
-                          {(item.companyName || item.containerSize) && (
-                            <div className={`text-xs font-normal mt-0.5 flex items-center gap-1.5 ${isBonusItem ? "text-emerald-700" : "text-gray-500"}`}>
-                              {item.companyName && <span>🏢 {item.companyName}</span>}
-                              {item.companyName && item.containerSize && <span>•</span>}
-                              {item.containerSize && <span>📦 {item.containerSize}</span>}
-                            </div>
-                          )}
+                          <ProductDetails item={item} className={`text-xs font-normal mt-0.5 ${isBonusItem ? "text-emerald-700" : "text-gray-500"}`} />
                         </td>
                         <td className="px-4 py-4 whitespace-nowrap text-sm font-medium text-gray-700">{item.quantity}</td>
                         <td className="px-4 py-4 whitespace-nowrap text-sm text-gray-600">
@@ -1555,13 +1615,7 @@ function BillGeneration() {
                               </span>
                               <span>{bonusItem.productName}</span>
                             </div>
-                            {(bonusItem.companyName || bonusItem.containerSize) && (
-                              <div className="text-xs text-emerald-800 font-medium mt-0.5 ml-14 flex items-center gap-1.5">
-                                {bonusItem.companyName && <span>🏢 {bonusItem.companyName}</span>}
-                                {bonusItem.companyName && bonusItem.containerSize && <span>•</span>}
-                                {bonusItem.containerSize && <span>📦 {bonusItem.containerSize}</span>}
-                              </div>
-                            )}
+                            <ProductDetails item={bonusItem} className="text-xs text-emerald-800 font-medium mt-0.5 ml-14" />
                           </td>
                           <td className="px-4 py-3 whitespace-nowrap text-sm font-medium text-gray-700">{bonusItem.quantity}</td>
                           <td className="px-4 py-3 whitespace-nowrap text-sm text-gray-500">PKR {bonusItem.rate.toFixed(2)}</td>
@@ -1682,9 +1736,12 @@ function BillGeneration() {
                       </svg>
                       Items in Bill
                     </h4>
-                    <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 border border-blue-200">
-                      {billItems.length} {billItems.length === 1 ? "item" : "items"}
-                    </span>
+                    <div className="flex items-center gap-2">
+                      <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 border border-blue-200">
+                        {billItems.length} {billItems.length === 1 ? "item" : "items"}
+                      </span>
+                      <ClearListButton itemCount={billItems.length} onClear={clearBillItems} />
+                    </div>
                   </div>
 
                   {/* Search Input at Top of Added Items List */}
@@ -1715,87 +1772,16 @@ function BillGeneration() {
                       filteredAddedBillItems.map((item) => {
                         // Find the original index in billItems array for editing/removal
                         const actualIndex = billItems.findIndex((bItem) => bItem.id === item.id)
-                        const isBeingEdited = editingItemIndex === actualIndex
 
                         return (
-                          <div
-                            key={item.id}
-                            className={`p-3 rounded-xl transition-all border ${isBeingEdited
-                                ? "bg-blue-50 border-blue-500 shadow-md ring-2 ring-blue-400/30"
-                                : "bg-white border-gray-200/80 hover:border-blue-200 hover:shadow-sm"
-                              }`}
-                          >
-                            <div className="flex justify-between items-start gap-2">
-                              <div className="flex items-center gap-1.5">
-                                <span className="text-[10px] font-bold text-gray-400">#{actualIndex + 1}</span>
-                                <span className="font-bold text-xs text-gray-900 truncate max-w-[150px] sm:max-w-[180px]">
-                                  {item.productName}
-                                </span>
-                              </div>
-                              <span className="text-xs font-extrabold text-blue-700">
-                                PKR {item.total.toFixed(2)}
-                              </span>
-                            </div>
-
-                            {(item.companyName || item.containerSize) && (
-                              <div className="text-[11px] text-gray-500 font-medium mt-1 flex flex-wrap items-center gap-1">
-                                {item.companyName && <span>🏢 {item.companyName}</span>}
-                                {item.companyName && item.containerSize && <span>•</span>}
-                                {item.containerSize && <span>📦 {item.containerSize}</span>}
-                              </div>
-                            )}
-
-                            <div className="text-[11px] text-gray-600 mt-1 flex items-center justify-between">
-                              <span>Qty: <strong>{item.quantity}</strong> @ PKR {item.rate.toFixed(2)}</span>
-                              {(item.discount > 0 || item.extraDiscount > 0) && (
-                                <span className="text-[10px] font-semibold text-emerald-700 bg-emerald-50 px-1.5 py-0.5 rounded">
-                                  Disc: {item.discount}% {item.extraDiscount ? `+ ${item.extraDiscount}%` : ""}
-                                </span>
-                              )}
-                            </div>
-
-                            {/* Bonus items sub-list inside side card */}
-                            {item.bonusItems?.length > 0 && (
-                              <div className="mt-1.5 pt-1.5 border-t border-dashed border-gray-200 space-y-1">
-                                {item.bonusItems.map((bItem, bIdx) => (
-                                  <div key={bIdx} className="text-[10px] font-semibold text-emerald-800 flex items-center justify-between bg-emerald-50/70 p-1 rounded">
-                                    <div className="truncate flex items-center gap-1">
-                                      <span>🎁 {bItem.productName}</span>
-                                      {bItem.companyName && <span className="text-gray-500 font-normal">({bItem.companyName})</span>}
-                                    </div>
-                                    <span>Qty: {bItem.quantity} (FREE)</span>
-                                  </div>
-                                ))}
-                              </div>
-                            )}
-
-                            {/* Action buttons inside side card */}
-                            <div className="mt-2 pt-2 border-t border-gray-100 flex justify-end gap-1.5">
-                              <button
-                                type="button"
-                                onClick={() => editItemFromBill(actualIndex)}
-                                className={`px-2.5 py-1 text-[11px] font-bold rounded-lg transition-colors flex items-center gap-1 ${isBeingEdited
-                                    ? "bg-blue-600 text-white"
-                                    : "bg-blue-50 text-blue-700 hover:bg-blue-100"
-                                  }`}
-                              >
-                                <svg className="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" />
-                                </svg>
-                                {isBeingEdited ? "Editing" : "Edit"}
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => removeItemFromBill(actualIndex)}
-                                className="px-2.5 py-1 text-[11px] font-bold rounded-lg bg-red-50 text-red-600 hover:bg-red-100 transition-colors flex items-center gap-1"
-                              >
-                                <svg className="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
-                                </svg>
-                                Remove
-                              </button>
-                            </div>
-                          </div>
+                          <BillItemCard
+                            key={item.id || actualIndex}
+                            item={item}
+                            number={actualIndex + 1}
+                            isBeingEdited={editingItemIndex === actualIndex}
+                            onEdit={() => editItemFromBill(actualIndex)}
+                            onRemove={() => removeItemFromBill(actualIndex)}
+                          />
                         )
                       })
                     ) : (
@@ -1829,6 +1815,8 @@ function BillGeneration() {
                             productName: "",
                             companyName: "",
                             containerSize: "",
+                            batchNumber: "",
+                            codeNumber: "",
                             quantity: 1,
                             rate: 0,
                             discount: 0,
@@ -1897,12 +1885,7 @@ function BillGeneration() {
                                   onClick={() => handleProductSelect(product._id)}
                                 >
                                   <div className="font-semibold text-gray-900 text-sm">{product.productName}</div>
-                                  {(product.companyName || product.containerSize) && (
-                                    <div className="text-xs text-gray-500 mt-0.5 flex items-center gap-2">
-                                      {product.companyName && <span>🏢 {product.companyName}</span>}
-                                      {product.containerSize && <span>📦 {product.containerSize}</span>}
-                                    </div>
-                                  )}
+                                  <ProductDetails item={product} className="text-xs text-gray-500 mt-0.5" />
                                   <div className="text-xs font-semibold text-blue-600 mt-1">
                                     PKR {product.productPrice.toFixed(2)}
                                     {product.hasInfiniteQuantity === false && ` (${product.quantity} in stock)`}
@@ -1916,17 +1899,12 @@ function BillGeneration() {
                           {currentItem.productId && (
                             <div className="mt-2 p-2.5 bg-blue-50/70 border border-blue-100 rounded-xl">
                               <div className="font-bold text-gray-900 text-xs">{currentItem.productName}</div>
-                              {(currentItem.companyName || currentItem.containerSize) && (
-                                <div className="text-[11px] text-gray-600 font-medium mt-0.5 flex flex-wrap items-center gap-1.5">
-                                  {currentItem.companyName && <span>🏢 {currentItem.companyName}</span>}
-                                  {currentItem.companyName && currentItem.containerSize && <span>•</span>}
-                                  {currentItem.containerSize && <span>📦 {currentItem.containerSize}</span>}
-                                </div>
-                              )}
-                              <div className="text-xs font-bold text-blue-700 mt-1">
-                                PKR {currentItem.rate.toFixed(2)}
-                                {currentItem.hasInfiniteQuantity === false && ` (Available: ${currentItem.availableQuantity})`}
-                              </div>
+                              <ProductDetails item={currentItem} className="text-[11px] text-gray-600 font-medium mt-0.5" />
+                              <ProductPrices
+                                actualPrice={products.find((product) => product._id === currentItem.productId)?.productPrice}
+                                lastPurchase={lastPurchase}
+                                availableQuantity={currentItem.hasInfiniteQuantity === false ? currentItem.availableQuantity : undefined}
+                              />
                             </div>
                           )}
                         </div>
@@ -1948,6 +1926,10 @@ function BillGeneration() {
                         {currentItem.productId && currentItem.hasInfiniteQuantity === false && (
                           <div className="text-[11px] text-gray-500 mt-1">Max: {currentItem.availableQuantity}</div>
                         )}
+                        <LastQuantityButton
+                          lastPurchase={lastPurchase}
+                          onSelect={(quantity) => handleInputChange("quantity", quantity)}
+                        />
                       </div>
 
                       {/* Rate */}
@@ -2096,12 +2078,7 @@ function BillGeneration() {
                                             onClick={() => handleBonusProductSelect(bonusIndex, product._id)}
                                           >
                                             <div className="font-semibold text-gray-900">{product.productName}</div>
-                                            {(product.companyName || product.containerSize) && (
-                                              <div className="text-[11px] text-gray-500 mt-0.5">
-                                                {product.companyName && <span>🏢 {product.companyName}</span>}
-                                                {product.containerSize && <span> • 📦 {product.containerSize}</span>}
-                                              </div>
-                                            )}
+                                            <ProductDetails item={product} className="text-[11px] text-gray-500 mt-0.5" />
                                           </div>
                                         ))}
                                       </div>
@@ -2111,13 +2088,7 @@ function BillGeneration() {
                                   {bonusItem.productId && (
                                     <div className="mt-1.5 p-2 bg-emerald-100/70 rounded-lg border border-emerald-200">
                                       <div className="font-bold text-xs text-emerald-950">{bonusItem.productName}</div>
-                                      {(bonusItem.companyName || bonusItem.containerSize) && (
-                                        <div className="text-[11px] text-emerald-700 font-semibold mt-0.5 flex flex-wrap items-center gap-1.5">
-                                          {bonusItem.companyName && <span>🏢 {bonusItem.companyName}</span>}
-                                          {bonusItem.companyName && bonusItem.containerSize && <span>•</span>}
-                                          {bonusItem.containerSize && <span>📦 {bonusItem.containerSize}</span>}
-                                        </div>
-                                      )}
+                                      <ProductDetails item={bonusItem} className="text-[11px] text-emerald-700 font-semibold mt-0.5" />
                                     </div>
                                   )}
                                 </div>

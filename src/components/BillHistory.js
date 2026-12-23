@@ -8,6 +8,31 @@ import { useLazyData } from "../hooks/useLazyData"
 import dataService from "../services/DataService"
 import storageService from "../services/StorageService"
 
+/** An amount that stays masked until its button is clicked */
+function HiddenAmount({ amount, label, className }) {
+  const [isVisible, setIsVisible] = useState(false)
+
+  return (
+    <button
+      type="button"
+      onClick={() => setIsVisible(!isVisible)}
+      className={`flex items-center gap-2 ${className}`}
+      title={isVisible ? "Click to hide" : "Click to show"}
+      aria-label={`${isVisible ? "Hide" : "Show"} ${label}`}
+    >
+      <span>
+        {isVisible
+          ? `PKR ${amount.toLocaleString("en-PK", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+          : "******"}
+      </span>
+      <svg className="w-4 h-4 opacity-70" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" />
+        {!isVisible && <path strokeLinecap="round" strokeWidth="2" d="M4 4l16 16" />}
+      </svg>
+    </button>
+  )
+}
+
 function BillHistory() {
   const [dateFilter, setDateFilter] = useState(() => ({
     from: storageService.getLocalItem("billHistoryDateFrom") || "",
@@ -24,6 +49,7 @@ function BillHistory() {
     hasMore,
     total,
     totalAmount,
+    overallAmount,
   } = useLazyData("bills", "", 50, {
     fromDate: dateFilter.from,
     toDate: dateFilter.to,
@@ -114,6 +140,7 @@ function BillHistory() {
   }, [bills])
 
   const grandTotal = Number(totalAmount || 0)
+  const shownRevenue = filteredBills.reduce((sum, bill) => sum + Number(bill.totalAmount || 0), 0)
 
   return (
     <div className="max-w-7xl mx-auto pb-12 px-2 sm:px-4">
@@ -136,9 +163,13 @@ function BillHistory() {
           </svg>
           <div>
             <span className="text-xs uppercase tracking-wider text-blue-200 font-semibold block">Total Revenue</span>
-            <span className="text-xl font-bold tracking-tight text-white">
-              PKR {grandTotal.toLocaleString("en-PK", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+            <HiddenAmount amount={overallAmount} label="total revenue" className="text-xl font-bold tracking-tight text-white" />
+          </div>
+          <div className="pl-4 border-l border-white/20">
+            <span className="text-xs uppercase tracking-wider text-blue-200 font-semibold block">
+              Shown Invoices ({filteredBills.length})
             </span>
+            <HiddenAmount amount={shownRevenue} label="revenue of shown invoices" className="text-xl font-bold tracking-tight text-white" />
           </div>
         </div>
       </div>
@@ -334,9 +365,7 @@ function BillHistory() {
         {filteredBills.length > 0 && (
           <div className="p-4 border-t border-gray-200 bg-slate-50 flex justify-between items-center">
             <span className="text-xs font-bold text-gray-500 uppercase tracking-wider">Filtered Items Total</span>
-            <div className="text-xl font-black text-gray-900">
-              PKR {grandTotal.toLocaleString("en-PK", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-            </div>
+            <HiddenAmount amount={grandTotal} label="filtered items total" className="text-xl font-black text-gray-900" />
           </div>
         )}
       </div>
