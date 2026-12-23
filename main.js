@@ -353,6 +353,16 @@ app.whenReady().then(async () => {
   })
 })
 
+// Messages from scripts/dev.js when code changes during development
+if (process.env.NODE_ENV === "development" && process.send) {
+  process.on("message", (message) => {
+    if (message === "quit") app.quit()
+    if (message === "reload" && mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.reloadIgnoringCache()
+    }
+  })
+}
+
 app.on("window-all-closed", () => {
   if (process.platform !== "darwin") app.quit()
 })
