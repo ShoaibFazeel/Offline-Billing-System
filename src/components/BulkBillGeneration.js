@@ -4,7 +4,7 @@ import { Fragment, useState, useEffect, useRef, useMemo, useCallback } from "rea
 import { useNavigate, Link } from "react-router-dom"
 import toast from "react-hot-toast"
 import { useDropdownData } from "../hooks/useLazyData"
-import dataService from "../services/DataService"
+import dataService, { getBillSaveErrorMessage } from "../services/DataService"
 import configService from "../services/ConfigService"
 
 function generateUniqueId() {
@@ -579,7 +579,7 @@ export default function BulkBillGeneration() {
     try {
       const payload = queuedBills.map((bill) => ({ clientId: bill.clientId, clientName: bill.clientName, clientAddress: bill.clientAddress, fieldOfficerId: selectedFieldOfficer._id, salesmanId: selectedSalesman._id, billDate: bill.billDate, items: bill.items, totalAmount: bill.totalAmount }))
       const savedBills = await window.api.addBills(payload)
-      dataService.invalidateCacheOnModification("bills"); dataService.invalidateCacheOnModification("dashboardStats")
+      dataService.invalidateCacheOnModification("bills"); dataService.invalidateCacheOnModification("products"); dataService.invalidateCacheOnModification("dashboardStats")
       setSavedBatchResult(savedBills)
       setQueuedBills([])
       setIsBillModalOpen(false)
@@ -588,7 +588,7 @@ export default function BulkBillGeneration() {
       setShowBonusProductDropdowns({})
       toast.success(`Successfully saved ${savedBills.length} bills!`)
     } catch (error) {
-      console.error("Error saving bulk bills:", error); toast.error(error.message || "Failed to save bills batch")
+      console.error("Error saving bulk bills:", error); toast.error(getBillSaveErrorMessage(error, "Failed to save bills batch"))
     } finally { setIsSavingBatch(false) }
   }
 

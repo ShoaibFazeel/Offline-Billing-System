@@ -210,7 +210,10 @@ function parseClient(row) {
   return { ...row, isFiler: row.isFiler === 1 || row.isFiler === true }
 }
 
-/** Update product quantities (add or subtract) */
+/**
+ * Update product quantities (add or subtract). Throws when there is not enough stock, so the
+ * surrounding transaction rolls back and a later refund always matches what was deducted.
+ */
 function updateProductQuantities(items, isRefund = false) {
   const qtys = new Map()
   for (const item of items) {
@@ -221,8 +224,11 @@ function updateProductQuantities(items, isRefund = false) {
   for (const [productId, qty] of qtys.entries()) {
     const p = queryOne("SELECT * FROM products WHERE _id = ?", [productId])
     if (!p || p.hasInfiniteQuantity === 1) continue
+    if (!isRefund && qty > Number(p.quantity)) {
+      throw new Error(`Insufficient stock for ${p.productName}. Available: ${p.quantity}, Required: ${qty}`)
+    }
     const newQty = isRefund ? Number(p.quantity) + qty : Number(p.quantity) - qty
-    run("UPDATE products SET quantity = ? WHERE _id = ?", [Math.max(0, newQty), productId])
+    run("UPDATE products SET quantity = ? WHERE _id = ?", [newQty, productId])
   }
 }
 

@@ -78,6 +78,7 @@ function BillHistory() {
       await window.api.deleteBill(billId)
       toast.success("Bill deleted successfully")
       dataService.invalidateCacheOnModification("bills")
+      dataService.invalidateCacheOnModification("products")
       await refreshBills()
     } catch (error) {
       console.error("Error deleting bill:", error)

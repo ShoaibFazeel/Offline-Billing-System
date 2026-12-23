@@ -203,7 +203,7 @@ class DataService {
   invalidateCacheOnModification(type) {
     const keysToDelete = []
     for (const key of this.cache.keys()) {
-      if (key.includes(type) ||
+      if (key.toLowerCase().includes(type.toLowerCase()) ||
         key === 'dashboardStats' ||
         key === `all${type.charAt(0).toUpperCase() + type.slice(1)}`) {
         keysToDelete.push(key)
@@ -223,6 +223,10 @@ class DataService {
     }
   }
 }
+
+// Message to show when saving a bill fails: the stock error from the main process, or a fallback
+export const getBillSaveErrorMessage = (error, fallback) =>
+  /Insufficient stock for [\s\S]*/.exec(error?.message || "")?.[0] || fallback
 
 const dataService = new DataService()
 

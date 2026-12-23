@@ -4,7 +4,7 @@ import { Fragment, useState, useEffect, useRef } from "react"
 import { useParams, useNavigate } from "react-router-dom"
 import toast from "react-hot-toast"
 import configService from "../services/ConfigService"
-import dataService from "../services/DataService"
+import dataService, { getBillSaveErrorMessage } from "../services/DataService"
 import storageService from "../services/StorageService"
 import PdfGenerator from "./PdfGenerator"
 
@@ -1121,12 +1121,14 @@ function ViewBill() {
 
       await window.api.updateBill(billToSave)
       dataService.invalidateCacheOnModification("bills")
+      dataService.invalidateCacheOnModification("products")
       toast.success("Bill updated successfully")
       setIsEditing(false)
       fetchBill()
+      fetchProducts()
     } catch (error) {
       console.error("Error updating bill:", error)
-      toast.error("Failed to update bill")
+      toast.error(getBillSaveErrorMessage(error, "Failed to update bill"))
     }
   }
 
@@ -1212,6 +1214,8 @@ function ViewBill() {
     setDeleting(true)
     try {
       await window.api.deleteBill(bill._id)
+      dataService.invalidateCacheOnModification("bills")
+      dataService.invalidateCacheOnModification("products")
       toast.success("Bill deleted successfully")
       const sourcePage = storageService.getLocalItem("billSourcePage") || "bills"
       storageService.removeLocalItem("billSourcePage")

@@ -4,7 +4,7 @@ import { Fragment, useState, useEffect, useRef, useMemo, useCallback } from "rea
 import { useNavigate } from "react-router-dom"
 import toast from "react-hot-toast"
 import { useDropdownData } from "../hooks/useLazyData"
-import dataService from "../services/DataService"
+import dataService, { getBillSaveErrorMessage } from "../services/DataService"
 import configService from "../services/ConfigService"
 
 // Helper function to generate a unique ID
@@ -1136,12 +1136,13 @@ function BillGeneration() {
     try {
       const savedBill = await window.api.addBill(bill)
       dataService.invalidateCacheOnModification("bills")
+      dataService.invalidateCacheOnModification("products")
       dataService.invalidateCacheOnModification("dashboardStats")
       toast.success("Bill saved successfully")
       navigate(`/bill/${savedBill._id}`)
     } catch (error) {
       console.error("Error saving bill:", error)
-      toast.error("Failed to save bill")
+      toast.error(getBillSaveErrorMessage(error, "Failed to save bill"))
     }
   }
 
