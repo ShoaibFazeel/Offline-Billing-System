@@ -7,7 +7,7 @@
     "build-react": "webpack --mode=production",
     "build-react-dev": "webpack --mode=development",
     "start": "npm run build-react-dev && electron .",
-    "dev": "cross-env NODE_ENV=development concurrently \"webpack --mode=development --watch\" \"electron .\"",
+    "dev": "node scripts/dev.js",
     "build": "npm run build-react && electron-builder",
     "build:win": "npm run build-react && electron-builder --win",
     "build:win-installer": "npm run build-react && electron-builder --win nsis",

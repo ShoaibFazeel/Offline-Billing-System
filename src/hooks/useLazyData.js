@@ -9,6 +9,7 @@ export const useLazyData = (dataType, initialSearchTerm = '', initialLimit = 50,
   const [hasMore, setHasMore] = useState(false)
   const [total, setTotal] = useState(0)
   const [totalAmount, setTotalAmount] = useState(0)
+  const [overallAmount, setOverallAmount] = useState(0)
   const [searchTerm, setSearchTerm] = useState(initialSearchTerm)
   const [limit] = useState(initialLimit)
   const [offset, setOffset] = useState(0)
@@ -25,7 +26,8 @@ export const useLazyData = (dataType, initialSearchTerm = '', initialLimit = 50,
       abortControllerRef.current.abort()
     }
 
-    abortControllerRef.current = new AbortController()
+    // Each request checks its own signal, so an older one can't overwrite newer data
+    const { signal } = (abortControllerRef.current = new AbortController())
 
     setLoading(true)
     setError(null)
@@ -57,7 +59,7 @@ export const useLazyData = (dataType, initialSearchTerm = '', initialLimit = 50,
           throw new Error(`Unknown data type: ${dataType}`)
       }
 
-      if (!abortControllerRef.current.signal.aborted) {
+      if (!signal.aborted) {
         if (resetOffset) {
           setData(result.data)
           setOffset(limit)
@@ -72,18 +74,20 @@ export const useLazyData = (dataType, initialSearchTerm = '', initialLimit = 50,
         setHasMore(result.hasMore)
         setTotal(result.total)
         setTotalAmount(result.totalAmount || 0)
+        setOverallAmount(result.overallAmount || 0)
       }
     } catch (err) {
-      if (!abortControllerRef.current.signal.aborted) {
+      if (!signal.aborted) {
         const message = err?.message || 'Unable to load data right now.'
         setError(message)
         setData([])
         setHasMore(false)
         setTotal(0)
         setTotalAmount(0)
+        setOverallAmount(0)
       }
     } finally {
-      if (!abortControllerRef.current.signal.aborted) {
+      if (!signal.aborted) {
         setLoading(false)
       }
     }
@@ -95,7 +99,7 @@ export const useLazyData = (dataType, initialSearchTerm = '', initialLimit = 50,
     setCurrentPage(page)
     if (fetchDataRef.current) {
       if (abortControllerRef.current) abortControllerRef.current.abort()
-      abortControllerRef.current = new AbortController()
+      const { signal } = (abortControllerRef.current = new AbortController())
       setLoading(true)
       try {
         let result
@@ -122,24 +126,26 @@ export const useLazyData = (dataType, initialSearchTerm = '', initialLimit = 50,
             throw new Error(`Unknown data type: ${dataType}`)
         }
 
-        if (!abortControllerRef.current.signal.aborted) {
+        if (!signal.aborted) {
           setData(result.data)
           setOffset(newOffset + limit)
           setHasMore(result.hasMore)
           setTotal(result.total)
           setTotalAmount(result.totalAmount || 0)
+          setOverallAmount(result.overallAmount || 0)
         }
       } catch (err) {
-        if (!abortControllerRef.current.signal.aborted) {
+        if (!signal.aborted) {
           const message = err?.message || 'Unable to load data right now.'
           setError(message)
           setData([])
           setHasMore(false)
           setTotal(0)
           setTotalAmount(0)
+          setOverallAmount(0)
         }
       } finally {
-        if (!abortControllerRef.current.signal.aborted) setLoading(false)
+        if (!signal.aborted) setLoading(false)
       }
     }
   }, [dataType, limit, params.threshold, searchTerm])
@@ -186,6 +192,7 @@ export const useLazyData = (dataType, initialSearchTerm = '', initialLimit = 50,
     hasMore,
     total,
     totalAmount,
+    overallAmount,
     searchTerm,
     currentPage,
     search,

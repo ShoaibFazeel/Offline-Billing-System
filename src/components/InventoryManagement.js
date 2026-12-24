@@ -14,6 +14,8 @@ const emptyProduct = {
   quantity: 0,
   companyName: "",
   containerSize: "",
+  batchNumber: "",
+  codeNumber: "",
 }
 
 function InventoryManagement() {
@@ -228,7 +230,7 @@ function InventoryManagement() {
         <div className="relative">
           <input
             type="text"
-            placeholder="Search products by name, company, or container size..."
+            placeholder="Search products by name, company, or code number..."
             className="w-full pl-10 pr-4 py-2.5 bg-slate-50 border border-gray-300 rounded-xl focus:ring-2 focus:ring-blue-500 text-sm font-medium transition-all"
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
@@ -279,6 +281,8 @@ function InventoryManagement() {
                 <th className="px-6 py-3.5 text-left text-xs font-bold text-gray-500 uppercase tracking-wider">Product Name</th>
                 <th className="px-6 py-3.5 text-left text-xs font-bold text-gray-500 uppercase tracking-wider">Company</th>
                 <th className="px-6 py-3.5 text-left text-xs font-bold text-gray-500 uppercase tracking-wider">Container Size</th>
+                <th className="px-6 py-3.5 text-left text-xs font-bold text-gray-500 uppercase tracking-wider">Code No.</th>
+                <th className="px-6 py-3.5 text-left text-xs font-bold text-gray-500 uppercase tracking-wider">Batch No.</th>
                 <th className="px-6 py-3.5 text-left text-xs font-bold text-gray-500 uppercase tracking-wider">Sale Price</th>
                 <th className="px-6 py-3.5 text-left text-xs font-bold text-gray-500 uppercase tracking-wider">Stock Status</th>
                 <th className="px-6 py-3.5 text-right text-xs font-bold text-gray-500 uppercase tracking-wider">Actions</th>
@@ -296,6 +300,12 @@ function InventoryManagement() {
                     </td>
                     <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-600 font-medium">
                       {product.containerSize ? <span>📦 {product.containerSize}</span> : "-"}
+                    </td>
+                    <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-600 font-medium">
+                      {product.codeNumber || "-"}
+                    </td>
+                    <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-600 font-medium">
+                      {product.batchNumber || "-"}
                     </td>
                     <td className="px-6 py-4 whitespace-nowrap text-sm font-extrabold text-blue-700">
                       PKR {product.productPrice.toFixed(2)}
@@ -362,7 +372,7 @@ function InventoryManagement() {
                 ))
               ) : (
                 <tr>
-                  <td colSpan="6" className="px-6 py-12 text-center text-sm text-gray-500">
+                  <td colSpan="8" className="px-6 py-12 text-center text-sm text-gray-500">
                     {searchTerm
                       ? "No products found matching your search term."
                       : "No products available. Add your first product!"}
@@ -453,6 +463,36 @@ function InventoryManagement() {
                     onChange={handleInputChange}
                     className="w-full p-2.5 bg-slate-50 border border-gray-300 rounded-xl text-sm font-medium focus:ring-2 focus:ring-blue-500"
                     placeholder="e.g., 500ml, 1kg"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-gray-700 text-xs font-bold uppercase tracking-wider mb-1.5" htmlFor="codeNumber">
+                    Code Number <span className="normal-case font-medium text-gray-400">(optional)</span>
+                  </label>
+                  <input
+                    type="text"
+                    id="codeNumber"
+                    name="codeNumber"
+                    value={currentProduct.codeNumber || ""}
+                    onChange={handleInputChange}
+                    className="w-full p-2.5 bg-slate-50 border border-gray-300 rounded-xl text-sm font-medium focus:ring-2 focus:ring-blue-500"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-gray-700 text-xs font-bold uppercase tracking-wider mb-1.5" htmlFor="batchNumber">
+                    Batch Number <span className="normal-case font-medium text-gray-400">(optional)</span>
+                  </label>
+                  <input
+                    type="text"
+                    id="batchNumber"
+                    name="batchNumber"
+                    value={currentProduct.batchNumber || ""}
+                    onChange={handleInputChange}
+                    className="w-full p-2.5 bg-slate-50 border border-gray-300 rounded-xl text-sm font-medium focus:ring-2 focus:ring-blue-500"
                   />
                 </div>
               </div>

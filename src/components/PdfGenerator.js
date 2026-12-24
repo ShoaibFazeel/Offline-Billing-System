@@ -1,5 +1,12 @@
 import { PDFDocument, rgb, StandardFonts } from "pdf-lib"
 import configService from "../services/ConfigService"
+import { enableUnicodeText } from "../services/pdfUnicode"
+
+/** Regular and extra discount combined, as an amount */
+const getDiscountAmount = (item) => {
+  const gross = item.quantity * item.rate
+  return gross - gross * (1 - (item.discount || 0) / 100) * (1 - (item.extraDiscount || 0) / 100)
+}
 
 /**
  * PDF Generator component for creating invoices.
@@ -28,7 +35,14 @@ class PdfGenerator {
 
   async generateInvoicePdf(bill, client, companyInfo, fieldOfficer, salesman, showDiscountAsAmount = false, products = []) {
     try {
+      // These records may have been deleted since the bill was made
+      const billClient = client || { clientName: bill.clientName, clientAddress: bill.clientAddress }
+      const partyStatus = client ? (client.isFiler ? "FILER" : "NON FILER") : "N/A"
+      fieldOfficer = fieldOfficer || {}
+      salesman = salesman || {}
+
       const pdfDoc = await PDFDocument.create()
+      enableUnicodeText(pdfDoc)
       const font = await pdfDoc.embedFont(StandardFonts.Helvetica)
       const bold = await pdfDoc.embedFont(StandardFonts.HelveticaBold)
       const italic = await pdfDoc.embedFont(StandardFonts.TimesRomanItalic)
@@ -44,7 +58,7 @@ class PdfGenerator {
 
       // --- HEADER & INFO ---
       y = this._drawHeader(page, companyInfo, y, font, bold, italic, boldItalic)
-      y = this._drawInvoiceInfo(page, bill, client, fieldOfficer, salesman, y, font, bold, italic, boldItalic, right, left)
+      y = this._drawInvoiceInfo(page, bill, billClient, fieldOfficer, salesman, y, font, bold, italic, boldItalic, right, left)
       y = this._drawTableHeader(page, y, col, font, bold, italic, boldItalic, right, left)
 
       // --- TABLE ROWS ---
@@ -75,7 +89,7 @@ class PdfGenerator {
 
           page = pdfDoc.addPage([this.pageWidth, this.pageHeight])
           y = this.pageHeight - this.margin
-          y = this._drawInvoiceInfo(page, bill, client, fieldOfficer, salesman, y, font, bold, italic, boldItalic, right, left)
+          y = this._drawInvoiceInfo(page, bill, billClient, fieldOfficer, salesman, y, font, bold, italic, boldItalic, right, left)
           y = this._drawTableHeader(page, y, col, font, bold, italic, boldItalic, right, left)
         }
 
@@ -99,8 +113,13 @@ class PdfGenerator {
         this._drawRightAlignedText(page, `${Math.round(item.rate)}.00`, col[5] - 5, colY, 10, italic, this.colors.black)
 
         if (showDiscountAsAmount) {
-          const discAmt = (item.rate * item.quantity * (item.discount || 0)) / 100
+          const discAmt = getDiscountAmount(item)
           this._drawRightAlignedText(page, `${Math.round(discAmt) !== 0 ? Math.round(discAmt) : "-"}`, (Math.round(discAmt) !== 0 ? col[6] - 12 : col[6] - 22), colY, 10, italic, this.colors.black)
+        } else if (item.extraDiscount) {
+          // Shrink to stay inside the column
+          const discText = `${item.discount || 0}+${item.extraDiscount}%`
+          const discSize = Math.min(10, (10 * (col[6] - 12 - col[5])) / italic.widthOfTextAtSize(discText, 10))
+          this._drawRightAlignedText(page, discText, col[6] - 12, colY, discSize, italic, this.colors.black)
         } else {
           this._drawRightAlignedText(page, `${item.discount || "-"}${item.discount ? "%" : ""}`, (item.discount ? col[6] - 12 : col[6] - 22), colY, 10, italic, this.colors.black)
         }
@@ -116,9 +135,9 @@ class PdfGenerator {
 
       // --- TOTALS & FOOTER ---
       const grossAmount = bill.items.reduce((sum, item) => !item.isBonus ? sum + item.quantity * item.rate : sum, 0)
-      const totalDiscount = bill.items.reduce((sum, item) => !item.isBonus ? sum + ((item.rate * item.quantity * (item.discount || 0)) / 100) : sum, 0)
+      const totalDiscount = bill.items.reduce((sum, item) => !item.isBonus ? sum + getDiscountAmount(item) : sum, 0)
 
-      this._drawTotalsBox(page, y, left, right, grossAmount, totalDiscount, bill.totalAmount, client.isFiler, font, bold, italic, boldItalic)
+      this._drawTotalsBox(page, y, left, right, grossAmount, totalDiscount, bill.totalAmount, partyStatus, font, bold, italic, boldItalic)
       this._drawFooter(page, bill.totalAmount, 70, left, right, font, bold, italic, boldItalic, pageNo)
       this._drawWarrantyBox(page, left, 70, font, bold, italic, boldItalic, right)
 
@@ -198,8 +217,7 @@ class PdfGenerator {
     return y - 10
   }
 
-  _drawTotalsBox(page, y, left, right, gross, discount, total, isFiler, font, bold, italic, boldItalic) {
-    const partyStatus = isFiler ? "FILER" : "NON FILER"
+  _drawTotalsBox(page, y, left, right, gross, discount, total, partyStatus, font, bold, italic, boldItalic) {
     page.drawText(`Party Status: ${partyStatus}`, { x: left, y, size: 10, font: boldItalic })
 
     const boxX = left + 140

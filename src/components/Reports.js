@@ -4,6 +4,7 @@ import { useState, useEffect, useMemo } from "react"
 import { Link } from "react-router-dom"
 import toast from "react-hot-toast"
 import GeneratePdfButton from "./GeneratePdfButton"
+import { enableUnicodeText } from "../services/pdfUnicode"
 import SearchBar from "./SearchBar"
 import configService from "../services/ConfigService"
 import storageService from "../services/StorageService"
@@ -404,7 +405,8 @@ function Reports() {
             clientName: bill.clientName || client?.clientName || "Unknown",
             clientAddress: clientAddress || "Unknown",
             quantity: item.quantity || 0,
-            amount: item.total || 0,
+            amount: item.isBonus ? 0 : item.total || 0,
+            isBonus: item.isBonus || false,
           })
         }
       })
@@ -487,9 +489,11 @@ function Reports() {
           const rate = Number(item.rate) || 0
           const discount = Number(item.discount) || 0
           const extraDiscount = Number(item.extraDiscount) || 0
-          const total =
-            Number(item.total) ||
-            Math.round(qty * rate * (1 - discount / 100) * (1 - extraDiscount / 100) * 100) / 100
+          // Bonus items are free, whatever total older bills stored for them
+          const total = item.isBonus
+            ? 0
+            : Number(item.total) ||
+              Math.round(qty * rate * (1 - discount / 100) * (1 - extraDiscount / 100) * 100) / 100
 
           data.push({
             _id: item._id || `${bill._id}_${item.productId}`,
@@ -623,8 +627,11 @@ function Reports() {
         const rate = Number(item.rate) || 0
         const discount = Number(item.discount) || 0
         const extraDiscount = Number(item.extraDiscount) || 0
-        const total = Number(item.total) ||
-          Math.round(quantity * rate * (1 - discount / 100) * (1 - extraDiscount / 100) * 100) / 100
+        // Bonus items are free, whatever total older bills stored for them
+        const total = item.isBonus
+          ? 0
+          : Number(item.total) ||
+            Math.round(quantity * rate * (1 - discount / 100) * (1 - extraDiscount / 100) * 100) / 100
 
         rows.push({
           _id: item._id || `${bill._id}_${item.productId || index}`,
@@ -781,6 +788,7 @@ function Reports() {
     const companyInfo = await window.api.getCompanyInfo()
     const { PDFDocument, rgb, StandardFonts } = await import("pdf-lib")
     const pdfDoc = await PDFDocument.create()
+    enableUnicodeText(pdfDoc)
 
     const pageWidth = 410
     const pageHeight = 595.3
@@ -950,6 +958,7 @@ function Reports() {
     const companyInfo = await window.api.getCompanyInfo()
     const { PDFDocument, rgb, StandardFonts } = await import("pdf-lib")
     const pdfDoc = await PDFDocument.create()
+    enableUnicodeText(pdfDoc)
 
     const pageWidth = 410
     const pageHeight = 595.3
@@ -1072,7 +1081,7 @@ function Reports() {
       const quantityWidth = italic.widthOfTextAtSize(quantityText, 8)
       page.drawText(quantityText, { x: col.quantityRight - quantityWidth, y, size: 8, font: italic })
 
-      const amountStr = `${Math.round(item.amount)}.00`
+      const amountStr = item.isBonus ? "Free" : `${Math.round(item.amount)}.00`
       const amountWidth = italic.widthOfTextAtSize(amountStr, 8)
       page.drawText(amountStr, { x: col.amountRight - amountWidth, y, size: 8, font: italic })
 
@@ -1114,6 +1123,7 @@ function Reports() {
     const companyInfo = await window.api.getCompanyInfo()
     const { PDFDocument, rgb, StandardFonts } = await import("pdf-lib")
     const pdfDoc = await PDFDocument.create()
+    enableUnicodeText(pdfDoc)
 
     const pageWidth = 595.3
     const pageHeight = 841.9
@@ -1232,7 +1242,7 @@ function Reports() {
       const discStr = item.extraDiscount ? `${item.discount}+${item.extraDiscount}%` : `${item.discount}%`
       page.drawText(discStr, { x: col.disc, y, size: 7.5, font: italic })
 
-      const amountStr = `${Math.round(item.total)}.00`
+      const amountStr = item.isBonus ? "Free" : `${Math.round(item.total)}.00`
       const amountWidth = font.widthOfTextAtSize(amountStr, 7.5)
       page.drawText(amountStr, { x: right - amountWidth - 2, y, size: 7.5, font: italic })
 

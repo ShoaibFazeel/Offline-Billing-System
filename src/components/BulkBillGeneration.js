@@ -4,7 +4,15 @@ import { Fragment, useState, useEffect, useRef, useMemo, useCallback } from "rea
 import { useNavigate, Link } from "react-router-dom"
 import toast from "react-hot-toast"
 import { useDropdownData } from "../hooks/useLazyData"
-import dataService from "../services/DataService"
+import dataService, { getBillSaveErrorMessage } from "../services/DataService"
+import {
+  BillItemCard,
+  ClearListButton,
+  LastQuantityButton,
+  ProductDetails,
+  ProductPrices,
+  useLastPurchase,
+} from "./BillItemHelpers"
 import configService from "../services/ConfigService"
 
 function generateUniqueId() {
@@ -25,6 +33,8 @@ function emptyProductItem() {
     productName: "",
     companyName: "",
     containerSize: "",
+    batchNumber: "",
+    codeNumber: "",
     quantity: 1,
     rate: 0,
     discount: 0,
@@ -71,6 +81,7 @@ export default function BulkBillGeneration() {
   const [editingItemIndex, setEditingItemIndex] = useState(null)
   const [addedItemsSearchTerm, setAddedItemsSearchTerm] = useState("")
   const [currentItem, setCurrentItem] = useState(emptyProductItem())
+  const lastPurchase = useLastPurchase(currentBillClient?._id, currentItem.productId)
   const [productSearchTerm, setProductSearchTerm] = useState("")
   const [showProductDropdown, setShowProductDropdown] = useState(false)
   const [selectedProductIndex, setSelectedProductIndex] = useState(-1)
@@ -305,7 +316,7 @@ export default function BulkBillGeneration() {
     const m = []
     for (let i = 0; i < products.length; i++) {
       const p = products[i]
-      if ((p.productName && p.productName.toLowerCase().includes(term)) || (p.companyName && p.companyName.toLowerCase().includes(term))) { m.push(p); if (m.length >= maxLimit) break }
+      if ((p.productName && p.productName.toLowerCase().includes(term)) || (p.companyName && p.companyName.toLowerCase().includes(term)) || (p.codeNumber && p.codeNumber.toLowerCase().includes(term))) { m.push(p); if (m.length >= maxLimit) break }
     }
     return m
   }, [products])
@@ -384,7 +395,7 @@ export default function BulkBillGeneration() {
     }
     setCurrentItem({
       ...currentItem, productId, productName: product.productName,
-      companyName: product.companyName || "", containerSize: product.containerSize || "",
+      companyName: product.companyName || "", containerSize: product.containerSize || "", batchNumber: product.batchNumber || "", codeNumber: product.codeNumber || "",
       rate, discount, extraDiscount,
       total: calculateItemTotal(currentItem.quantity, rate, discount, extraDiscount),
       availableQuantity: product.hasInfiniteQuantity !== false ? Infinity : product.quantity,
@@ -428,7 +439,7 @@ export default function BulkBillGeneration() {
     const updatedBonusItems = [...currentItem.bonusItems]
     updatedBonusItems[bonusIndex] = {
       ...updatedBonusItems[bonusIndex], productId, productName: product.productName,
-      companyName: product.companyName || "", containerSize: product.containerSize || "",
+      companyName: product.companyName || "", containerSize: product.containerSize || "", batchNumber: product.batchNumber || "", codeNumber: product.codeNumber || "",
       rate: product.productPrice,
       availableQuantity: product.hasInfiniteQuantity !== false ? Infinity : product.quantity,
       hasInfiniteQuantity: product.hasInfiniteQuantity !== false,
@@ -451,12 +462,12 @@ export default function BulkBillGeneration() {
   }
 
   const clearProductSelection = () => {
-    setCurrentItem({ ...currentItem, productId: "", productName: "", companyName: "", containerSize: "", rate: 0, discount: 0, extraDiscount: 0, total: 0 })
+    setCurrentItem({ ...currentItem, productId: "", productName: "", companyName: "", containerSize: "", batchNumber: "", codeNumber: "", rate: 0, discount: 0, extraDiscount: 0, total: 0 })
     setProductSearchTerm("")
   }
   const clearBonusProductSelection = (bonusIndex) => {
     const updatedBonusItems = [...currentItem.bonusItems]
-    updatedBonusItems[bonusIndex] = { ...updatedBonusItems[bonusIndex], productId: "", productName: "", companyName: "", containerSize: "", rate: 0, discount: 0, total: 0 }
+    updatedBonusItems[bonusIndex] = { ...updatedBonusItems[bonusIndex], productId: "", productName: "", companyName: "", containerSize: "", batchNumber: "", codeNumber: "", rate: 0, discount: 0, total: 0 }
     setCurrentItem({ ...currentItem, bonusItems: updatedBonusItems })
     const key = `${bonusIndex}`
     setBonusProductSearchTerms((p) => ({ ...p, [key]: "" }))
@@ -495,10 +506,16 @@ export default function BulkBillGeneration() {
     else if (editingItemIndex !== null && editingItemIndex > index) setEditingItemIndex(editingItemIndex - 1)
     toast.success("Item removed")
   }
+  const clearBillItems = () => {
+    setCurrentBillItems([])
+    setAddedItemsSearchTerm("")
+    if (editingItemIndex !== null) { setEditingItemIndex(null); setCurrentItem(emptyProductItem()) }
+    toast.success("All items removed from bill")
+  }
   const editItemFromBill = (index) => { setCurrentItem({ ...currentBillItems[index] }); setEditingItemIndex(index); setProductSearchTerm(""); setIsProductModalOpen(true) }
 
   const addBonusItem = () => {
-    const updatedBonusItems = [...currentItem.bonusItems, { id: Date.now(), _id: generateUniqueId(), productId: "", productName: "", companyName: "", containerSize: "", quantity: 1, rate: 0, discount: 0, total: 0, isBonus: true }]
+    const updatedBonusItems = [...currentItem.bonusItems, { id: Date.now(), _id: generateUniqueId(), productId: "", productName: "", companyName: "", containerSize: "", batchNumber: "", codeNumber: "", quantity: 1, rate: 0, discount: 0, total: 0, isBonus: true }]
     setCurrentItem({ ...currentItem, bonusItems: updatedBonusItems })
     setTimeout(() => { const key = currentItem.bonusItems.length - 1; if (bonusProductSearchRefs.current[key]) bonusProductSearchRefs.current[key].focus() }, 100)
   }
@@ -532,10 +549,10 @@ export default function BulkBillGeneration() {
 
     const allBillItems = []
     currentBillItems.forEach((item) => {
-      allBillItems.push({ _id: item._id || generateUniqueId(), productId: item.productId, productName: item.productName, companyName: item.companyName || "", containerSize: item.containerSize || "", quantity: item.quantity, rate: item.rate, discount: item.discount, extraDiscount: item.extraDiscount, total: item.total, isBonus: false })
+      allBillItems.push({ _id: item._id || generateUniqueId(), productId: item.productId, productName: item.productName, companyName: item.companyName || "", containerSize: item.containerSize || "", batchNumber: item.batchNumber || "", codeNumber: item.codeNumber || "", quantity: item.quantity, rate: item.rate, discount: item.discount, extraDiscount: item.extraDiscount, total: item.total, isBonus: false })
       if (item.bonusItems && item.bonusItems.length > 0) {
         item.bonusItems.forEach((bonus) => {
-          if (bonus.productId) allBillItems.push({ _id: bonus._id || generateUniqueId(), productId: bonus.productId, productName: bonus.productName, companyName: bonus.companyName || "", containerSize: bonus.containerSize || "", quantity: bonus.quantity, rate: bonus.rate, discount: bonus.discount, total: 0, isBonus: true })
+          if (bonus.productId) allBillItems.push({ _id: bonus._id || generateUniqueId(), productId: bonus.productId, productName: bonus.productName, companyName: bonus.companyName || "", containerSize: bonus.containerSize || "", batchNumber: bonus.batchNumber || "", codeNumber: bonus.codeNumber || "", quantity: bonus.quantity, rate: bonus.rate, discount: bonus.discount, total: 0, isBonus: true })
         })
       }
     })
@@ -579,7 +596,7 @@ export default function BulkBillGeneration() {
     try {
       const payload = queuedBills.map((bill) => ({ clientId: bill.clientId, clientName: bill.clientName, clientAddress: bill.clientAddress, fieldOfficerId: selectedFieldOfficer._id, salesmanId: selectedSalesman._id, billDate: bill.billDate, items: bill.items, totalAmount: bill.totalAmount }))
       const savedBills = await window.api.addBills(payload)
-      dataService.invalidateCacheOnModification("bills"); dataService.invalidateCacheOnModification("dashboardStats")
+      dataService.invalidateCacheOnModification("bills"); dataService.invalidateCacheOnModification("products"); dataService.invalidateCacheOnModification("dashboardStats")
       setSavedBatchResult(savedBills)
       setQueuedBills([])
       setIsBillModalOpen(false)
@@ -588,7 +605,7 @@ export default function BulkBillGeneration() {
       setShowBonusProductDropdowns({})
       toast.success(`Successfully saved ${savedBills.length} bills!`)
     } catch (error) {
-      console.error("Error saving bulk bills:", error); toast.error(error.message || "Failed to save bills batch")
+      console.error("Error saving bulk bills:", error); toast.error(getBillSaveErrorMessage(error, "Failed to save bills batch"))
     } finally { setIsSavingBatch(false) }
   }
 
@@ -822,6 +839,7 @@ export default function BulkBillGeneration() {
                 <div className="flex justify-between items-center mb-3">
                   <h4 className="text-xs font-bold text-gray-800 uppercase tracking-wider">Products in This Bill ({currentBillItems.length})</h4>
                   <div className="flex items-center gap-2">
+                    <ClearListButton itemCount={currentBillItems.length} onClear={clearBillItems} />
                     {currentBillItems.length > 0 && <span className="text-sm font-black text-blue-800">PKR {billTotal.toLocaleString("en-PK", { minimumFractionDigits: 2 })}</span>}
                     <button type="button" onClick={openAddProductModal} ref={addProductButtonRef} title="Add product (Ctrl+Shift+A)" className="px-3.5 py-1.5 bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold rounded-lg shadow-sm transition-all flex items-center gap-1">
                       <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.5" d="M12 4v16m8-8H4" /></svg>
@@ -845,7 +863,7 @@ export default function BulkBillGeneration() {
                             <tr className={item.isBonus ? "bg-emerald-50/70 hover:bg-emerald-100/60" : "hover:bg-slate-50/80 transition-colors"}>
                               <td className="px-3 py-2 font-bold text-gray-900">
                                 <div className="flex items-center gap-1.5">{item.isBonus && <span className="px-1.5 py-0.5 text-[10px] font-extrabold rounded bg-emerald-100 text-emerald-800 border border-emerald-200">BONUS</span>}{item.productName}</div>
-                                {(item.companyName || item.containerSize) && <div className="text-[11px] text-gray-500 font-normal mt-0.5">{item.companyName && <span>🏢 {item.companyName}</span>}{item.companyName && item.containerSize && <span> • </span>}{item.containerSize && <span>📦 {item.containerSize}</span>}</div>}
+                                <ProductDetails item={item} className="text-[11px] text-gray-500 font-normal mt-0.5" />
                               </td>
                               <td className="px-3 py-2 text-right">{item.quantity}</td>
                               <td className="px-3 py-2 text-right">PKR {Number(item.rate).toFixed(2)}</td>
@@ -907,7 +925,10 @@ export default function BulkBillGeneration() {
                 <div className="lg:col-span-4 bg-white p-4 rounded-2xl border border-gray-200 shadow-sm flex flex-col h-[520px]">
                   <div className="flex items-center justify-between mb-3">
                     <h4 className="text-xs font-extrabold text-gray-800 uppercase tracking-wider">Items in Bill</h4>
-                    <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 border border-blue-200">{currentBillItems.length} {currentBillItems.length === 1 ? "item" : "items"}</span>
+                    <div className="flex items-center gap-2">
+                      <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 border border-blue-200">{currentBillItems.length} {currentBillItems.length === 1 ? "item" : "items"}</span>
+                      <ClearListButton itemCount={currentBillItems.length} onClear={clearBillItems} />
+                    </div>
                   </div>
                   <div className="relative mb-3">
                     <input type="text" placeholder="Search added items..." className="w-full pl-8 pr-7 py-2 bg-slate-50 border border-gray-300 rounded-xl text-xs focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition-all font-medium" value={addedItemsSearchTerm} onChange={(e) => setAddedItemsSearchTerm(e.target.value)} />
@@ -917,32 +938,16 @@ export default function BulkBillGeneration() {
                   <div className="flex-1 overflow-y-auto border border-gray-100 rounded-xl divide-y divide-gray-100 bg-slate-50/50 p-1 space-y-1.5">
                     {filteredAddedBillItems.length > 0 ? filteredAddedBillItems.map((item) => {
                       const actualIndex = currentBillItems.findIndex((bi) => bi.id === item.id)
-                      const isBeingEdited = editingItemIndex === actualIndex
+
                       return (
-                        <div key={item.id} className={`p-3 rounded-xl transition-all border ${isBeingEdited ? "bg-blue-50 border-blue-500 shadow-md ring-2 ring-blue-400/30" : "bg-white border-gray-200/80 hover:border-blue-200 hover:shadow-sm"}`}>
-                          <div className="flex justify-between items-start gap-2">
-                            <div className="flex items-center gap-1.5"><span className="text-[10px] font-bold text-gray-400">#{actualIndex + 1}</span><span className="font-bold text-xs text-gray-900 truncate max-w-[150px]">{item.productName}</span></div>
-                            <span className="text-xs font-extrabold text-blue-700">PKR {item.total.toFixed(2)}</span>
-                          </div>
-                          {(item.companyName || item.containerSize) && <div className="text-[11px] text-gray-500 font-medium mt-1">{item.companyName && <span>🏢 {item.companyName}</span>}{item.companyName && item.containerSize && <span> • </span>}{item.containerSize && <span>📦 {item.containerSize}</span>}</div>}
-                          <div className="text-[11px] text-gray-600 mt-1 flex items-center justify-between">
-                            <span>Qty: <strong>{item.quantity}</strong> @ PKR {item.rate.toFixed(2)}</span>
-                            {(item.discount > 0 || item.extraDiscount > 0) && <span className="text-[10px] font-semibold text-emerald-700 bg-emerald-50 px-1.5 py-0.5 rounded">Disc: {item.discount}%{item.extraDiscount ? ` + ${item.extraDiscount}%` : ""}</span>}
-                          </div>
-                          {item.bonusItems?.length > 0 && (
-                            <div className="mt-1.5 pt-1.5 border-t border-dashed border-gray-200 space-y-1">
-                              {item.bonusItems.map((bItem, bIdx) => (
-                                <div key={bIdx} className="text-[10px] font-semibold text-emerald-800 flex items-center justify-between bg-emerald-50/70 p-1 rounded">
-                                  <span>🎁 {bItem.productName}</span><span>Qty: {bItem.quantity} (FREE)</span>
-                                </div>
-                              ))}
-                            </div>
-                          )}
-                          <div className="mt-2 pt-2 border-t border-gray-100 flex justify-end gap-1.5">
-                            <button type="button" onClick={() => editItemFromBill(actualIndex)} className={`px-2.5 py-1 text-[11px] font-bold rounded-lg transition-colors ${isBeingEdited ? "bg-blue-600 text-white" : "bg-blue-50 text-blue-700 hover:bg-blue-100"}`}>{isBeingEdited ? "Editing" : "Edit"}</button>
-                            <button type="button" onClick={() => removeItemFromBill(actualIndex)} className="px-2.5 py-1 text-[11px] font-bold rounded-lg bg-red-50 text-red-600 hover:bg-red-100">Remove</button>
-                          </div>
-                        </div>
+                        <BillItemCard
+                          key={item.id}
+                          item={item}
+                          number={actualIndex + 1}
+                          isBeingEdited={editingItemIndex === actualIndex}
+                          onEdit={() => editItemFromBill(actualIndex)}
+                          onRemove={() => removeItemFromBill(actualIndex)}
+                        />
                       )
                     }) : (
                       <div className="p-8 text-center text-xs text-gray-400">{currentBillItems.length === 0 ? "No products added yet. Use the form on the right!" : `No items match "${addedItemsSearchTerm}"`}</div>
@@ -980,7 +985,7 @@ export default function BulkBillGeneration() {
                               {currentFilteredProducts.map((product, productIndex) => (
                                 <div key={product._id} className={`p-3 hover:bg-blue-50 cursor-pointer transition-colors ${productIndex === selectedProductIndex ? "bg-blue-100/80" : ""}`} onClick={() => handleProductSelect(product._id)}>
                                   <div className="font-semibold text-gray-900 text-sm">{product.productName}</div>
-                                  {(product.companyName || product.containerSize) && <div className="text-xs text-gray-500 mt-0.5 flex items-center gap-2">{product.companyName && <span>🏢 {product.companyName}</span>}{product.containerSize && <span>📦 {product.containerSize}</span>}</div>}
+                                  <ProductDetails item={product} className="text-xs text-gray-500 mt-0.5" />
                                   <div className="text-xs font-semibold text-blue-600 mt-1">PKR {product.productPrice.toFixed(2)}{product.hasInfiniteQuantity === false && ` (${product.quantity} in stock)`}</div>
                                 </div>
                               ))}
@@ -989,8 +994,12 @@ export default function BulkBillGeneration() {
                           {currentItem.productId && (
                             <div className="mt-2 p-2.5 bg-blue-50/70 border border-blue-100 rounded-xl">
                               <div className="font-bold text-gray-900 text-xs">{currentItem.productName}</div>
-                              {(currentItem.companyName || currentItem.containerSize) && <div className="text-[11px] text-gray-600 font-medium mt-0.5 flex flex-wrap items-center gap-1.5">{currentItem.companyName && <span>🏢 {currentItem.companyName}</span>}{currentItem.companyName && currentItem.containerSize && <span>•</span>}{currentItem.containerSize && <span>📦 {currentItem.containerSize}</span>}</div>}
-                              <div className="text-xs font-bold text-blue-700 mt-1">PKR {currentItem.rate.toFixed(2)}{currentItem.hasInfiniteQuantity === false && ` (Available: ${currentItem.availableQuantity})`}</div>
+                              <ProductDetails item={currentItem} className="text-[11px] text-gray-600 font-medium mt-0.5" />
+                              <ProductPrices
+                                actualPrice={products.find((product) => product._id === currentItem.productId)?.productPrice}
+                                lastPurchase={lastPurchase}
+                                availableQuantity={currentItem.hasInfiniteQuantity === false ? currentItem.availableQuantity : undefined}
+                              />
                             </div>
                           )}
                         </div>
@@ -1000,6 +1009,7 @@ export default function BulkBillGeneration() {
                         <label className="block text-gray-700 text-xs font-bold uppercase tracking-wider mb-1.5">Quantity</label>
                         <input id="bulk-item-quantity" type="number" value={currentItem.quantity} onChange={(e) => handleInputChange("quantity", e.target.value)} className="w-full p-2.5 bg-slate-50 border border-gray-300 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-blue-500 text-sm font-semibold transition-all" min="1" />
                         {currentItem.productId && currentItem.hasInfiniteQuantity === false && <div className="text-[11px] text-gray-500 mt-1">Max: {currentItem.availableQuantity}</div>}
+                        <LastQuantityButton lastPurchase={lastPurchase} onSelect={(quantity) => handleInputChange("quantity", quantity)} />
                       </div>
                       <div className="md:col-span-6 lg:col-span-2">
                         <label className="block text-gray-700 text-xs font-bold uppercase tracking-wider mb-1.5">Rate (PKR)</label>
@@ -1058,7 +1068,7 @@ export default function BulkBillGeneration() {
                                           {filteredBonusProducts(bonusProductSearchTerms[bonusKey]).map((product, productIndex) => (
                                             <div key={product._id} className={`p-2 hover:bg-emerald-50 cursor-pointer text-xs ${productIndex === selectedBonusProductIndex[bonusKey] ? "bg-emerald-100" : ""}`} onClick={() => handleBonusProductSelect(bonusIndex, product._id)}>
                                               <div className="font-semibold text-gray-900">{product.productName}</div>
-                                              {(product.companyName || product.containerSize) && <div className="text-[11px] text-gray-500 mt-0.5">{product.companyName && <span>🏢 {product.companyName}</span>}{product.containerSize && <span> • 📦 {product.containerSize}</span>}</div>}
+                                              <ProductDetails item={product} className="text-[11px] text-gray-500 mt-0.5" />
                                             </div>
                                           ))}
                                         </div>
@@ -1066,7 +1076,7 @@ export default function BulkBillGeneration() {
                                       {bonusItem.productId && (
                                         <div className="mt-1.5 p-2 bg-emerald-100/70 rounded-lg border border-emerald-200">
                                           <div className="font-bold text-xs text-emerald-950">{bonusItem.productName}</div>
-                                          {(bonusItem.companyName || bonusItem.containerSize) && <div className="text-[11px] text-emerald-700 font-semibold mt-0.5">{bonusItem.companyName && <span>🏢 {bonusItem.companyName}</span>}{bonusItem.companyName && bonusItem.containerSize && <span> • </span>}{bonusItem.containerSize && <span>📦 {bonusItem.containerSize}</span>}</div>}
+                                          <ProductDetails item={bonusItem} className="text-[11px] text-emerald-700 font-semibold mt-0.5" />
                                         </div>
                                       )}
                                     </div>

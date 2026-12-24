@@ -53,7 +53,8 @@ contextBridge.exposeInMainWorld("api", {
   getDashboardStats: () => ipcRenderer.invoke("get-dashboard-stats"),
 
   // Client-Product history
-  getClientProduct: (clientId, productId) => ipcRenderer.invoke("get-client-product", { clientId, productId }),
+  getClientProduct: (clientId, productId, excludeBillId) =>
+    ipcRenderer.invoke("get-client-product", { clientId, productId, excludeBillId }),
 
   // Settings and Company Info
   getCredentials: () => ipcRenderer.invoke("get-credentials"),

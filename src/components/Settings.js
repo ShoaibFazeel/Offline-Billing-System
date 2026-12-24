@@ -4,6 +4,7 @@ import { useState, useEffect } from "react"
 import toast from "react-hot-toast"
 import configService from "../services/ConfigService"
 import storageService from "../services/StorageService"
+import dataService from "../services/DataService"
 
 function Settings() {
   const [isAuthenticated, setIsAuthenticated] = useState(false)
@@ -234,6 +235,8 @@ function Settings() {
     } catch (error) {
       console.error(`Error clearing ${type}:`, error)
       toast.error(`Failed to clear ${type}`)
+    } finally {
+      dataService.clearAllCache()
     }
   }
 
@@ -358,6 +361,8 @@ function Settings() {
           } catch (error) {
             console.error(`Error parsing or importing data:`, error)
             toast.error("Failed to import data. Invalid file format.")
+          } finally {
+            dataService.clearAllCache()
           }
         }
 

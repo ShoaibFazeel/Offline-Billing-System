@@ -6,6 +6,7 @@ class DataService {
     this.CACHE_DURATION = 5 * 60 * 1000 // 5 minutes
     this.BATCH_SIZE = 50 // Load data in batches of 50
     this.refreshCallbacks = new Map() // Store refresh callbacks
+    this.cacheVersion = 0 // Goes up whenever data changes
   }
 
   // Generic cache management
@@ -35,6 +36,7 @@ class DataService {
   }
 
   clearAllCache() {
+    this.cacheVersion += 1
     this.cache.clear()
     this.cacheTimestamps.clear()
   }
@@ -48,8 +50,10 @@ class DataService {
     }
 
     try {
+      const cacheVersion = this.cacheVersion
       const data = await fetchFunction()
-      if (useCache) {
+      // Data that changed while loading is already out of date, so don't keep it
+      if (useCache && cacheVersion === this.cacheVersion) {
         this.setCache(key, data)
       }
       return data
@@ -201,9 +205,10 @@ class DataService {
   }
 
   invalidateCacheOnModification(type) {
+    this.cacheVersion += 1
     const keysToDelete = []
     for (const key of this.cache.keys()) {
-      if (key.includes(type) ||
+      if (key.toLowerCase().includes(type.toLowerCase()) ||
         key === 'dashboardStats' ||
         key === `all${type.charAt(0).toUpperCase() + type.slice(1)}`) {
         keysToDelete.push(key)
@@ -223,6 +228,10 @@ class DataService {
     }
   }
 }
+
+// Message to show when saving a bill fails: the stock error from the main process, or a fallback
+export const getBillSaveErrorMessage = (error, fallback) =>
+  /Insufficient stock for [\s\S]*/.exec(error?.message || "")?.[0] || fallback
 
 const dataService = new DataService()
 
