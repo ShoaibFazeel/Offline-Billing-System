@@ -6,7 +6,8 @@ import toast from "react-hot-toast"
 import { useBillFormData } from "../hooks/useBillFormData"
 import { useBillItemEditor } from "../hooks/useBillItemEditor"
 import { useRunOnce } from "../hooks/useRunOnce"
-import { calculateBillTotal, findStockShortages, flattenBillItems } from "../services/billItems"
+import { useUnsavedChanges } from "../hooks/useUnsavedChanges"
+import { calculateBillTotal, findBillProblem, findStockShortages, flattenBillItems } from "../services/billItems"
 import configService from "../services/ConfigService"
 import dataService, { getBillSaveErrorMessage } from "../services/DataService"
 import { ClearListButton } from "./BillItemHelpers"
@@ -31,7 +32,6 @@ function BillGeneration() {
   const addProductButtonRef = useRef(null)
   const fieldOfficerSelectionTouched = useRef(false)
   const salesmanSelectionTouched = useRef(false)
-  const billDateSelectionTouched = useRef(false)
 
   const editor = useBillItemEditor({
     items: billItems,
@@ -45,7 +45,7 @@ function BillGeneration() {
     clientSearchRef.current?.focus()
   }, [])
 
-  // The officer, salesman and date start out the same as on the last bill
+  // The officer and salesman start out the same as on the last bill
   useEffect(() => {
     let cancelled = false
 
@@ -76,11 +76,14 @@ function BillGeneration() {
       const lastSalesman = salesmen.find((salesman) => salesman._id === lastBillForDefaults.salesmanId)
       if (lastSalesman) setSelectedSalesman(lastSalesman)
     }
-
-    if (!billDateSelectionTouched.current && lastBillForDefaults.billDate) {
-      setBillDate(lastBillForDefaults.billDate)
-    }
   }, [lastBillForDefaults, fieldOfficers, salesmen])
+
+  useUnsavedChanges(billItems.length > 0)
+
+  const selectClient = (client) => {
+    setSelectedClient(client)
+    editor.offerClientPrices(client)
+  }
 
   const openProductWindow = () => {
     if (!selectedClient) toast.error("Please select a client first")
@@ -101,12 +104,13 @@ function BillGeneration() {
         toast.error("Please select a salesman")
         return
       }
-      if (billItems.length === 0) {
-        toast.error("Please add at least one product to the bill")
-        return
-      }
 
       const items = flattenBillItems(billItems)
+      const problem = findBillProblem({ clientId: selectedClient._id, billDate, items })
+      if (problem) {
+        toast.error(problem)
+        return
+      }
       const shortages = findStockShortages(items, products)
       if (shortages.length > 0) {
         shortages.forEach(({ product, required }) =>
@@ -216,7 +220,7 @@ function BillGeneration() {
           </div>
           <ClientPicker
             clients={clients}
-            onSelect={setSelectedClient}
+            onSelect={selectClient}
             inputRef={clientSearchRef}
             inputClassName="w-full pl-3 pr-4 py-2.5 bg-slate-50 border border-gray-300 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition-all text-sm"
           />
@@ -262,10 +266,7 @@ function BillGeneration() {
               type="date"
               id="billDate"
               value={billDate}
-              onChange={(e) => {
-                billDateSelectionTouched.current = true
-                setBillDate(e.target.value)
-              }}
+              onChange={(e) => setBillDate(e.target.value)}
               className="w-full p-2.5 bg-slate-50 border border-gray-300 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-blue-500 text-sm transition-all"
             />
           </div>

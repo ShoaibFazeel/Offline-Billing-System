@@ -81,7 +81,7 @@ test("opening the database again keeps users and passwords", () => {
 
 test("nothing but the login works without logging in", () => {
   const open = Object.keys(ACCESS_RULES).filter(isAllowed)
-  assert.deepEqual(open.sort(), ["get-app-config", "get-session", "login", "logout"])
+  assert.deepEqual(open.sort(), ["get-app-config", "get-session", "login", "logout", "unlock-session"])
   logInAsAdmin()
   accounts.logout()
   assert.equal(isAllowed("get-bills"), false)
@@ -182,7 +182,8 @@ test("permissions that need others are kept consistent", () => {
 
 test("every backend action has an access rule with real permissions", () => {
   const source = fs.readFileSync(path.join(__dirname, "../main.js"), "utf8")
-  const channels = [...source.matchAll(/^handle\("([^"]+)"/gm)].map((match) => match[1])
+  // Imports and clears are listed in objects: "import-products": "products"
+  const channels = [...source.matchAll(/^handle\("([^"]+)"|^  "((?:import|clear)-[a-z-]+)": /gm)].map((match) => match[1] || match[2])
   assert.deepEqual(channels.sort(), Object.keys(ACCESS_RULES).sort())
   assert.equal((source.match(/ipcMain\.(handle|on)\(/g) || []).length, 1)
   for (const rule of Object.values(ACCESS_RULES).filter(Array.isArray)) {
@@ -201,4 +202,59 @@ test("only Tech Admin can change the bill designs, and everyone can print with t
   assert.equal(isAllowed("save-print-designs"), true)
   accounts.logout()
   assert.equal(isAllowed("get-print-designs"), false)
+})
+
+test("wrong passwords make the wait longer, also after a restart", () => {
+  let time = Date.parse("2026-12-24T10:00:00Z")
+  const openAgain = () => createAccounts(db, { now: () => time })
+  logInAsAdmin()
+  let app = openAgain()
+  const guess = () => app.login({ username: "admin", password: "guess" })
+  const logIn = () => app.login({ username: "admin", password: "admin-secret" })
+
+  for (let i = 0; i < 5; i += 1) assert.throws(guess, /Wrong username/)
+  assert.throws(logIn, /30 seconds/)
+  app = openAgain()
+  assert.throws(logIn, /Too many/)
+
+  time += 30_000
+  assert.throws(guess, /Wrong username/)
+  assert.throws(logIn, /60 seconds/)
+
+  time += 60_000
+  assert.equal(logIn().isAdmin, true)
+  assert.throws(guess, /Wrong username/, "a correct password starts the count again")
+
+  for (let i = 0; i < 20; i += 1) {
+    time += 15 * 60_000
+    assert.throws(guess, /Wrong username/)
+  }
+  time -= 365 * 24 * 60 * 60_000
+  assert.throws(logIn, /15 minutes/, "a clock that was turned back does not lock for a year")
+})
+
+test("unknown usernames count as wrong passwords", () => {
+  for (let i = 0; i < 5; i += 1) assert.throws(() => accounts.login({ username: `user${i}`, password: "x" }), /Wrong/)
+  assert.throws(() => accounts.login({ username: "admin", password: "admin" }), /Too many/)
+})
+
+test("nothing works while the app is locked", () => {
+  logInAsAdmin()
+  accounts.lock()
+  assert.equal(accounts.getSession().isLocked, true)
+  assert.throws(() => accounts.authorize(ACCESS_RULES["get-bills"]), /locked/)
+  assert.throws(() => accounts.authorize(ACCESS_RULES["update-own-account"]), /locked/)
+  assert.throws(() => accounts.unlock("guess"), /Wrong password/)
+  assert.equal(accounts.unlock("admin-secret").isLocked, false)
+  assert.equal(isAllowed("get-bills"), true)
+  accounts.logout()
+  accounts.lock()
+  assert.equal(accounts.unlock("admin-secret"), null)
+})
+
+test("deleting users from the file does not bring the default logins back", () => {
+  logInAsAdmin()
+  db.prepare("DELETE FROM users").run()
+  accounts = createAccounts(db)
+  assert.throws(() => accounts.login({ username: "admin", password: "admin" }), /missing/)
 })

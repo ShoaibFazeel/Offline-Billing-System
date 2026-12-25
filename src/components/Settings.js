@@ -5,8 +5,19 @@ import toast from "react-hot-toast"
 import configService from "../services/ConfigService"
 import dataService from "../services/DataService"
 import { useSession } from "../hooks/useSession"
+import { getApiErrorMessage } from "../services/apiError"
+import ActivityLog from "./ActivityLog"
 import RoleManager from "./RoleManager"
 import BillDesigns from "./designer/BillDesigns"
+
+const RECORD_LABELS = {
+  products: "products",
+  clients: "clients",
+  bills: "bills",
+  fieldOfficers: "field officers",
+  salesmen: "salesmen",
+  all: "data",
+}
 
 const EXPORT_FILES = {
   products: "products.json",
@@ -142,7 +153,8 @@ function Settings() {
   }
 
   const clearDatabase = async (type) => {
-    if (!window.confirm(`Are you sure you want to clear all ${type}? This action cannot be undone.`)) {
+    const label = RECORD_LABELS[type]
+    if (!window.confirm(`Are you sure you want to delete all ${label}? A backup is saved first, under Backup & Restore.`)) {
       return
     }
 
@@ -169,11 +181,7 @@ function Settings() {
           toast.success("All salesmen have been deleted")
           break
         case "all":
-          await window.api.clearProducts()
-          await window.api.clearClients()
-          await window.api.clearBills()
-          await window.api.clearFieldOfficers()
-          await window.api.clearSalesmen()
+          await window.api.clearAllData()
           toast.success("All data has been deleted")
           break
         default:
@@ -181,7 +189,7 @@ function Settings() {
       }
     } catch (error) {
       console.error(`Error clearing ${type}:`, error)
-      toast.error(`Failed to clear ${type}`)
+      toast.error(getApiErrorMessage(error))
     } finally {
       dataService.clearAllCache()
     }
@@ -209,6 +217,15 @@ function Settings() {
     }
   }
 
+  const openBackupFolder = async () => {
+    try {
+      await window.api.openBackupFolder()
+    } catch (error) {
+      console.error("Error opening the backup folder:", error)
+      toast.error(getApiErrorMessage(error))
+    }
+  }
+
   const importData = async (type) => {
     try {
       const input = document.createElement("input")
@@ -225,14 +242,16 @@ function Settings() {
             const data = JSON.parse(event.target.result)
 
             if (type === "all") {
-              if (!window.confirm("This will replace ALL your current data. Are you sure you want to continue?")) {
+              if (!window.confirm(`Replace ALL your current data with "${file.name}"? A backup of the current data is saved first.`)) {
                 return
               }
 
               await window.api.importAllData(data)
               toast.success("All data imported successfully")
             } else {
-              if (!window.confirm(`This will replace your current ${type} data. Are you sure you want to continue?`)) {
+              const count = Array.isArray(data) ? data.length : 0
+              const label = RECORD_LABELS[type]
+              if (!window.confirm(`Replace all your current ${label} with the ${count} in "${file.name}"? A backup of the current data is saved first.`)) {
                 return
               }
 
@@ -260,7 +279,7 @@ function Settings() {
             }
           } catch (error) {
             console.error(`Error parsing or importing data:`, error)
-            toast.error("Failed to import data. Invalid file format.")
+            toast.error(error instanceof SyntaxError ? "This is not a backup file. Nothing was changed." : getApiErrorMessage(error), { duration: 8000 })
           } finally {
             dataService.clearAllCache()
           }
@@ -288,6 +307,7 @@ function Settings() {
   const tabs = [
     { id: "roles", label: "Manage Roles", allowed: session.isAdmin, icon: "M17 20h5v-2a4 4 0 00-5-3.87M9 20H4v-2a4 4 0 015-3.87m0 0a5 5 0 016 0M15 7a3 3 0 11-6 0 3 3 0 016 0z" },
     { id: "designs", label: "Bill Design", allowed: session.isTechAdmin, icon: "M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" },
+    { id: "activity", label: "Activity", allowed: session.isAdmin, icon: "M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" },
     { id: "company", label: "Company", allowed: can("company"), icon: "M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4" },
     { id: "database", label: "Database", allowed: can("clearData", "write"), icon: "M4 7v10c0 2.21 3.582 4 8 4s8-1.79 8-4V7M4 7c0 2.21 3.582 4 8 4s8-1.79 8-4M4 7c0-2.21 3.582-4 8-4s8 1.79 8 4" },
     { id: "backup", label: "Backup & Restore", allowed: can("backup"), icon: "M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" },
@@ -337,6 +357,7 @@ function Settings() {
         <div className="p-6 sm:p-8">
           {activeTab === "roles" && <RoleManager />}
           {activeTab === "designs" && <BillDesigns />}
+          {activeTab === "activity" && <ActivityLog />}
 
           {/* COMPANY TAB */}
           {activeTab === "company" && (
@@ -451,12 +472,12 @@ function Settings() {
             <div>
               <div className="mb-6 pb-4 border-b border-gray-100">
                 <h2 className="text-lg font-extrabold text-gray-900">Database Management</h2>
-                <p className="text-xs text-gray-500 mt-1">Clear specific collections from the local database</p>
+                <p className="text-xs text-gray-500 mt-1">Clear specific records. A backup is saved first, under Backup & Restore.</p>
               </div>
               <div className="space-y-6">
                 <div className="p-5 bg-amber-50 border border-amber-200 rounded-2xl">
                   <h3 className="text-sm font-extrabold text-amber-900 mb-1">Clear Specific Data</h3>
-                  <p className="text-xs text-amber-700 mb-4">This will permanently remove the selected data set.</p>
+                  <p className="text-xs text-amber-700 mb-4">This removes the selected records. Invoice numbers continue where they were.</p>
                   <div className="flex flex-wrap gap-2">
                     {[
                       { key: "products", label: "Clear Products" },
@@ -479,7 +500,7 @@ function Settings() {
                 <div className="p-5 bg-red-50 border border-red-200 rounded-2xl">
                   <h3 className="text-sm font-extrabold text-red-900 mb-1">⚠️ Danger Zone</h3>
                   <p className="text-xs text-red-600 mb-4">
-                    Warning: This action will permanently delete ALL data from the database and cannot be undone.
+                    Warning: This deletes ALL records, and invoice numbers start again at 1. Users, roles and settings stay.
                   </p>
                   <button
                     onClick={() => clearDatabase("all")}
@@ -526,6 +547,19 @@ function Settings() {
                       Export All Data
                     </button>
                   </div>
+                </div>
+
+                <div className="p-5 bg-slate-50 border border-slate-200 rounded-2xl">
+                  <h3 className="text-sm font-extrabold text-slate-900 mb-1">Automatic Backups</h3>
+                  <p className="text-xs text-slate-600 mb-4">
+                    Saved each time before data is imported or cleared. The newest 20 are kept on this computer. Load one with Import All Data.
+                  </p>
+                  <button
+                    onClick={openBackupFolder}
+                    className="bg-slate-200 hover:bg-slate-300 text-slate-900 font-bold py-2 px-4 rounded-xl text-xs transition-colors"
+                  >
+                    Open Backup Folder
+                  </button>
                 </div>
 
                 {can("backup", "write") && (

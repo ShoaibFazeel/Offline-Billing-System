@@ -4,8 +4,8 @@
  */
 const PERMISSIONS = [
   { key: "dashboard", group: "Billing", label: "Dashboard", levels: ["none", "read"], description: "Totals, low stock and recent invoices" },
-  { key: "bills", group: "Billing", label: "Bills", levels: ["none", "read", "write"], description: "Read: history, download and print. Write: create single and bulk bills, edit bills" },
-  { key: "cancelInvoices", group: "Billing", label: "Cancel invoices", levels: ["none", "write"], requires: { write: { bills: "read" } }, description: "Cancel an invoice and return its stock" },
+  { key: "bills", group: "Billing", label: "Bills", levels: ["none", "read", "write"], description: "Read: history, download and print. Write: create single and bulk bills, add to saved bills" },
+  { key: "cancelInvoices", group: "Billing", label: "Cancel invoices", levels: ["none", "write"], requires: { write: { bills: "read" } }, description: "Cancel an invoice and return its stock, or make a saved bill smaller" },
   { key: "reports", group: "Billing", label: "Reports", levels: ["none", "read"], description: "View, download and print sales reports" },
   { key: "inventory", group: "Records", label: "Inventory", levels: ["none", "read", "write"], description: "Write: add, edit and delete products" },
   { key: "profit", group: "Records", label: "Profit and purchase prices", levels: ["none", "read", "write"], requires: { write: { inventory: "write" } }, description: "Read: see profit and purchase prices. Write: change purchase prices" },

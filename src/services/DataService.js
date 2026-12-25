@@ -1,3 +1,5 @@
+import { getApiErrorMessage } from "./apiError"
+
 // Data Service with caching and server-side pagination
 class DataService {
   constructor() {
@@ -229,9 +231,9 @@ class DataService {
   }
 }
 
-// Message to show when saving a bill fails: the stock error from the main process, or a fallback
+// The backend's own explanation, except for a database error, which means nothing to the user
 export const getBillSaveErrorMessage = (error, fallback) =>
-  /Insufficient stock for [\s\S]*/.exec(error?.message || "")?.[0] || fallback
+  /SqliteError|TypeError/.test(error?.message || "") ? fallback : getApiErrorMessage(error)
 
 const dataService = new DataService()
 

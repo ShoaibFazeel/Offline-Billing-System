@@ -1,6 +1,7 @@
-// Rules shared by every bill screen. Kept free of imports so the tests can load it directly.
+// Rules shared by every bill screen. The ones that the backend also needs are in billRules.cjs.
+import { calculateBillTotal, calculateItemTotal, findBillProblem, findItemProblem, roundMoney } from "../../services/billRules.cjs"
 
-const roundMoney = (amount) => Math.round(amount * 100) / 100
+export { calculateBillTotal, calculateItemTotal, findBillProblem, findItemProblem, roundMoney }
 
 const PRODUCT_DETAILS = ["productId", "productName", "companyName", "containerSize", "batchNumber", "codeNumber"]
 
@@ -39,17 +40,6 @@ export function getProductFields(product) {
   }
 }
 
-/** The extra discount is taken from what is left after the regular one. Bonus items are free. */
-export function calculateItemTotal({ quantity, rate, discount, extraDiscount, isBonus }) {
-  if (isBonus) return 0
-  const gross = Number(quantity || 0) * Number(rate || 0)
-  return roundMoney(gross * (1 - Number(discount || 0) / 100) * (1 - Number(extraDiscount || 0) / 100))
-}
-
-export function calculateBillTotal(items) {
-  return roundMoney(items.reduce((sum, item) => (item.isBonus ? sum : sum + (Number(item.total) || 0)), 0))
-}
-
 /** Bills are stored as a flat list, with each bonus item after the item it came with */
 export function flattenBillItems(items) {
   const toStoredItem = (item, isBonus) => ({
@@ -64,8 +54,9 @@ export function flattenBillItems(items) {
   })
 
   return items.flatMap((item) => [
-    ...(item.productId ? [toStoredItem(item, Boolean(item.isBonus))] : []),
-    ...(item.bonusItems || []).filter((bonus) => bonus.productId).map((bonus) => toStoredItem(bonus, true)),
+    // Old bills have items without a product ID. An item with no name either is an empty form.
+    ...(item.productId || item.productName ? [toStoredItem(item, Boolean(item.isBonus))] : []),
+    ...(item.bonusItems || []).filter((bonus) => bonus.productId || bonus.productName).map((bonus) => toStoredItem(bonus, true)),
   ])
 }
 
@@ -127,7 +118,7 @@ export function calculateBillProfit(bill, products) {
   let itemsWithoutCost = 0
 
   for (const item of bill.items || []) {
-    const cost = Number(item.purchasePrice) || getKnownPurchasePrice(products.get(item.productId))
+    const cost = Number(item.purchasePrice) || Number(products.get(item.productId)?.purchasePrice) || 0
     if (!cost) {
       itemsWithoutCost += 1
       continue
@@ -135,13 +126,4 @@ export function calculateBillProfit(bill, products) {
     profit += (item.isBonus ? 0 : Number(item.total) || 0) - cost * (Number(item.quantity) || 0)
   }
   return { profit: roundMoney(profit), itemsWithoutCost }
-}
-
-/**
- * A product's purchase price, or 0 when nobody has entered one. Same rule as knownPurchasePrice in
- * services/BillStore.cjs: older versions stored a copy of the selling price.
- */
-export function getKnownPurchasePrice(product) {
-  const purchasePrice = Number(product?.purchasePrice) || 0
-  return purchasePrice === Number(product?.productPrice) ? 0 : purchasePrice
 }

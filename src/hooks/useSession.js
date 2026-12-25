@@ -29,11 +29,19 @@ export function SessionProvider({ children }) {
     setSession(null)
   }, [])
 
+  const lock = useCallback(async () => {
+    setSession((current) => current && { ...current, isLocked: true })
+    await window.api.lockSession().catch((error) => console.error("Error locking the app:", error))
+  }, [])
+
+  /** null when the account was turned off meanwhile, which goes back to the login */
+  const unlock = useCallback(async (password) => setSession(await window.api.unlockSession(password)), [])
+
   const updateAccount = useCallback(async (changes) => setSession(await window.api.updateOwnAccount(changes)), [])
 
   const value = useMemo(
-    () => ({ session, login, logout, updateAccount, can: (key, level = "read") => hasLevel(session?.permissions, key, level) }),
-    [session, login, logout, updateAccount],
+    () => ({ session, login, logout, lock, unlock, updateAccount, can: (key, level = "read") => hasLevel(session?.permissions, key, level) }),
+    [session, login, logout, lock, unlock, updateAccount],
   )
 
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>

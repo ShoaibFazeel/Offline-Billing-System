@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react"
 import toast from "react-hot-toast"
 import { useLastPurchase } from "../components/BillItemHelpers"
-import { calculateItemTotal, createBillItem, createBonusItem, getProductFields } from "../services/billItems"
+import { calculateItemTotal, createBillItem, createBonusItem, findItemProblem, getProductFields } from "../services/billItems"
 
 const NUMBER_FIELDS = ["quantity", "rate", "discount", "extraDiscount"]
 
@@ -21,6 +21,19 @@ function changeField(item, field, value) {
   }
   const updated = { ...item, [field]: newValue }
   return { ...updated, total: calculateItemTotal(updated) }
+}
+
+/** What a client pays for a product: the same as last time, or else its normal price */
+async function getPrices(clientId, product, excludeBillId) {
+  let last = null
+  if (clientId) {
+    try {
+      last = await window.api.getClientProduct(clientId, product._id, excludeBillId)
+    } catch (error) {
+      console.error("Error fetching client-product history:", error)
+    }
+  }
+  return { rate: last ? last.rate : product.productPrice || 0, discount: last?.discount || 0, extraDiscount: last?.extraDiscount || 0 }
 }
 
 /**
@@ -58,26 +71,12 @@ export function useBillItemEditor({ items, onItemsChange, products, clientId, ex
   }
 
   const selectProduct = async (product) => {
-    let lastPrices = null
-    if (clientId) {
-      try {
-        lastPrices = await window.api.getClientProduct(clientId, product._id, excludeBillId)
-      } catch (error) {
-        console.error("Error fetching client-product history:", error)
-      }
-    }
-
+    const prices = await getPrices(clientId, product, excludeBillId)
     setCurrentItem((item) => {
       const updated = {
         ...item,
         ...getProductFields(product),
-        discount: 0,
-        extraDiscount: 0,
-        ...(lastPrices && {
-          rate: lastPrices.rate,
-          discount: lastPrices.discount,
-          extraDiscount: lastPrices.extraDiscount || 0,
-        }),
+        ...prices,
       }
       return { ...updated, total: calculateItemTotal(updated) }
     })
@@ -122,6 +121,12 @@ export function useBillItemEditor({ items, onItemsChange, products, clientId, ex
       return
     }
 
+    const problem = [currentItem, ...currentItem.bonusItems.filter((bonus) => bonus.productId)].map(findItemProblem).find(Boolean)
+    if (problem) {
+      toast.error(problem)
+      return
+    }
+
     const item = { ...currentItem, total: calculateItemTotal(currentItem) }
     if (editingIndex === null) {
       onItemsChange([...items, item])
@@ -153,6 +158,22 @@ export function useBillItemEditor({ items, onItemsChange, products, clientId, ex
     onItemsChange([])
     if (editingIndex !== null) startNewItem()
     toast.success("All items removed from bill")
+  }
+
+  /** Call when another client is chosen: the items were priced for the previous one */
+  const offerClientPrices = async (client) => {
+    const repriced = await Promise.all(items.map(async (item) => {
+      const product = products.find((candidate) => candidate._id === item.productId)
+      if (!product || item.isBonus) return item
+      const updated = { ...item, ...(await getPrices(client._id, product, excludeBillId)) }
+      return { ...updated, total: calculateItemTotal(updated) }
+    }))
+    const changedCount = repriced.filter((item, index) =>
+      ["rate", "discount", "extraDiscount"].some((field) => Number(item[field] || 0) !== Number(items[index][field] || 0))
+    ).length
+    if (changedCount === 0) return
+    const question = `${changedCount} of the added products have another price or discount for ${client.clientName}. Use the prices of ${client.clientName}?`
+    if (window.confirm(question)) onItemsChange(repriced)
   }
 
   /** Handles the window's keyboard shortcuts. Returns true when the key press was one of them. */
@@ -192,6 +213,7 @@ export function useBillItemEditor({ items, onItemsChange, products, clientId, ex
     editItem,
     removeItem,
     clearItems,
+    offerClientPrices,
     handleShortcut,
   }
 }

@@ -6,12 +6,12 @@ import toast from "react-hot-toast"
 import { useLazyData } from "../hooks/useLazyData"
 import { useSession } from "../hooks/useSession"
 import dataService from "../services/DataService"
-import { getKnownPurchasePrice } from "../services/billItems"
+import { getApiErrorMessage } from "../services/apiError"
 import storageService from "../services/StorageService"
 
 const emptyProduct = {
   productName: "",
-  productPrice: 0,
+  productPrice: "",
   purchasePrice: "",
   hasInfiniteQuantity: true,
   quantity: 0,
@@ -95,12 +95,12 @@ function InventoryManagement() {
   useEffect(() => {
     const handleKeyDown = (e) => {
       if ((e.metaKey || e.ctrlKey) && (e.key === "a" || e.key === "A")) {
-        e.preventDefault()
         if (
           !isModalOpen &&
           document.activeElement.tagName !== "INPUT" &&
           document.activeElement.tagName !== "TEXTAREA"
         ) {
+          e.preventDefault()
           openProductModal()
         }
       }
@@ -115,7 +115,7 @@ function InventoryManagement() {
               formRef.current.dispatchEvent(new Event("submit", { cancelable: true, bubbles: true }))
             }
           }
-        } else if ((e.metaKey || e.ctrlKey) && (e.key === "c" || e.key === "C")) {
+        } else if (e.key === "Escape") {
           e.preventDefault()
           setIsModalOpen(false)
         }
@@ -135,24 +135,12 @@ function InventoryManagement() {
       [name]:
         type === "checkbox"
           ? checked
-          : name === "productPrice" || name === "quantity"
-            ? Number.parseFloat(value) || 0
-            : value,
+          : value,
     })
   }
 
   const handleSubmit = async (e) => {
     e.preventDefault()
-
-    if (!currentProduct.productName || !currentProduct.productPrice) {
-      toast.error("Please fill in all required fields")
-      return
-    }
-
-    if (!currentProduct.hasInfiniteQuantity && currentProduct.quantity <= 0) {
-      toast.error("Please enter a valid quantity for the product")
-      return
-    }
 
     try {
       if (isEditing) {
@@ -170,7 +158,7 @@ function InventoryManagement() {
       await refreshProducts()
     } catch (error) {
       console.error("Error saving product:", error)
-      toast.error("Failed to save product")
+      toast.error(getApiErrorMessage(error))
     }
   }
 
@@ -179,7 +167,7 @@ function InventoryManagement() {
       ...product,
       hasInfiniteQuantity: product.hasInfiniteQuantity !== undefined ? product.hasInfiniteQuantity : true,
       quantity: product.quantity || 0,
-      purchasePrice: getKnownPurchasePrice(product) || "",
+      purchasePrice: product.purchasePrice || "",
     }
     openProductModal(productToEdit, true)
   }
@@ -568,6 +556,7 @@ function InventoryManagement() {
                     onChange={handleInputChange}
                     className="w-full p-2.5 bg-slate-50 border border-gray-300 rounded-xl text-sm font-medium focus:ring-2 focus:ring-blue-500"
                     min="0"
+                    step="any"
                     required
                   />
                 </div>

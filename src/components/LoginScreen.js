@@ -1,6 +1,7 @@
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import { useRunOnce } from "../hooks/useRunOnce"
 import { useSession } from "../hooks/useSession"
+import { confirmLeaving } from "../hooks/useUnsavedChanges"
 import { getApiErrorMessage } from "../services/apiError"
 import AccountForm from "./AccountForm"
 import { primaryButtonClass, TextField } from "./FormFields"
@@ -50,6 +51,49 @@ export function LoginScreen() {
           {isBusy ? "Logging in..." : "Log In"}
         </button>
       </form>
+    </LoginCard>
+  )
+}
+
+/** After 15 minutes without use. The user's page waits behind it. */
+export function LockScreen() {
+  const { session, unlock, logout } = useSession()
+  const [password, setPassword] = useState("")
+  const [error, setError] = useState("")
+  const [isBusy, runOnce] = useRunOnce()
+
+  // The shortcuts of the page behind the lock must not react to what is typed here
+  useEffect(() => {
+    const keepFromPage = (event) => event.stopPropagation()
+    window.addEventListener("keydown", keepFromPage, true)
+    return () => window.removeEventListener("keydown", keepFromPage, true)
+  }, [])
+
+  const handleSubmit = (event) => {
+    event.preventDefault()
+    runOnce(async () => {
+      try {
+        setError("")
+        await unlock(password)
+      } catch (unlockError) {
+        setPassword("")
+        setError(getApiErrorMessage(unlockError))
+      }
+    })
+  }
+
+  return (
+    <LoginCard title="Locked" text={`${session.username}, enter your password to go on where you left off.`}>
+      <form onSubmit={handleSubmit} className="space-y-4">
+        <TextField id="unlock-password" label="Password" type="password" value={password} onChange={setPassword} autoFocus required />
+        {error && <p role="alert" className="p-3 bg-red-50 border border-red-200 text-red-700 rounded-xl text-sm font-medium">{error}</p>}
+        <button type="submit" disabled={isBusy} className={`${primaryButtonClass} w-full`}>
+          {isBusy ? "Unlocking..." : "Unlock"}
+        </button>
+      </form>
+      <button type="button" onClick={() => confirmLeaving() && logout()} className="mt-4 w-full text-xs font-bold text-gray-500 hover:text-gray-800">
+        Log in as someone else
+      </button>
     </LoginCard>
   )
 }

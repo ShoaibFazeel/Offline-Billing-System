@@ -88,7 +88,7 @@ function ClientManagement() {
         }
       }
 
-      if (isModalOpen && (e.metaKey || e.ctrlKey) && (e.key === "c" || e.key === "C")) {
+      if (isModalOpen && e.key === "Escape") {
         e.preventDefault()
         setIsModalOpen(false)
       }

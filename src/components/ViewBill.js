@@ -7,11 +7,13 @@ import { useBillFormData } from "../hooks/useBillFormData"
 import { useBillItemEditor } from "../hooks/useBillItemEditor"
 import { useRunOnce } from "../hooks/useRunOnce"
 import { useSession } from "../hooks/useSession"
+import { confirmLeaving, useUnsavedChanges } from "../hooks/useUnsavedChanges"
 import { createInvoicePdf, downloadPdf, getInvoiceFileName, openPdf } from "../printing/pdf"
-import { calculateBillTotal, findStockShortages, flattenBillItems, groupBillItems } from "../services/billItems"
+import { calculateBillTotal, findBillProblem, findStockShortages, flattenBillItems, groupBillItems } from "../services/billItems"
 import configService from "../services/ConfigService"
 import dataService, { getBillSaveErrorMessage } from "../services/DataService"
 import storageService from "../services/StorageService"
+import { ActivityList } from "./ActivityLog"
 import { ClearListButton } from "./BillItemHelpers"
 import BillItemModal from "./BillItemModal"
 import BillItemsTable from "./BillItemsTable"
@@ -31,9 +33,15 @@ function ViewBill() {
   const [editedBill, setEditedBill] = useState(null) // items grouped with their bonus items
   const [showDiscountAsAmount, setShowDiscountAsAmount] = useState(true)
   const [confirmingCancel, setConfirmingCancel] = useState(false)
+  const [hasChanges, setHasChanges] = useState(false)
+  const [activity, setActivity] = useState([])
   const [isBusy, runOnce] = useRunOnce()
+  useUnsavedChanges(isEditing && hasChanges)
 
-  const changeBill = (changes) => setEditedBill((current) => ({ ...current, ...changes }))
+  const changeBill = (changes) => {
+    setHasChanges(true)
+    setEditedBill((current) => ({ ...current, ...changes }))
+  }
 
   const editor = useBillItemEditor({
     items: editedBill?.items || [],
@@ -48,6 +56,8 @@ function ViewBill() {
       const data = await window.api.getBill(id)
       setBill(data)
       setEditedBill(data && { ...data, items: groupBillItems(data.items) })
+      setHasChanges(false)
+      setActivity(data ? await window.api.getBillActivity(data._id) : [])
     } catch (error) {
       console.error("Error fetching bill:", error)
       toast.error("Failed to load bill")
@@ -67,16 +77,12 @@ function ViewBill() {
 
   const saveBill = () =>
     runOnce(async () => {
-      if (!editedBill.clientId) {
-        toast.error("Please select a client")
-        return
-      }
-      if (editedBill.items.length === 0) {
-        toast.error("Please add at least one product to the bill")
-        return
-      }
-
       const items = flattenBillItems(editedBill.items)
+      const problem = findBillProblem({ ...editedBill, items })
+      if (problem) {
+        toast.error(problem)
+        return
+      }
       const shortages = findStockShortages(items, products, bill.items)
       if (shortages.length > 0) {
         shortages.forEach(({ product, required }) =>
@@ -117,6 +123,7 @@ function ViewBill() {
     })
 
   const goBack = () => {
+    if (!confirmLeaving()) return
     const sourcePage = storageService.getLocalItem("billSourcePage")
     storageService.removeLocalItem("billSourcePage")
     navigate(SOURCE_PAGE_ROUTES[sourcePage] || "/bills")
@@ -331,13 +338,14 @@ function ViewBill() {
             <div className="relative">
               <ClientPicker
                 clients={clients}
-                onSelect={(client) =>
+                onSelect={(client) => {
                   changeBill({
                     clientId: client._id,
                     clientName: client.clientName,
                     clientAddress: client.clientAddress,
                   })
-                }
+                  editor.offerClientPrices(client)
+                }}
                 placeholder="Search client by name or phone..."
                 inputClassName="w-full pl-3 pr-4 py-2.5 bg-slate-50 border border-gray-300 rounded-xl focus:ring-2 focus:ring-blue-500 text-sm"
               />
@@ -522,6 +530,13 @@ function ViewBill() {
           </div>
         </div>
       </div>
+
+      {!isEditing && activity.length > 0 && (
+        <div className="mt-6 bg-white rounded-2xl shadow-md border border-slate-200/80 p-5">
+          <h2 className="font-bold text-gray-800 text-sm mb-1">History</h2>
+          <ActivityList entries={activity} />
+        </div>
+      )}
 
       {editor.isOpen && <BillItemModal editor={editor} clientName={editedBill.clientName} />}
     </div>

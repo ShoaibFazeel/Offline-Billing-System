@@ -17,6 +17,8 @@ const ACCESS_RULES = {
   "get-session": "public",
   login: "public",
   logout: "public",
+  "lock-session": "signedIn",
+  "unlock-session": "public",
   "get-app-config": "public",
   "update-own-account": "signedIn",
 
@@ -27,6 +29,7 @@ const ACCESS_RULES = {
   "update-user": "admin",
   "reset-user-password": "admin",
   "delete-user": "admin",
+  "get-activity": "admin",
 
   "get-dashboard-stats": [["dashboard", "read"]],
   "get-low-stock-products": [["dashboard", "read"]],
@@ -56,6 +59,7 @@ const ACCESS_RULES = {
 
   "get-bills": [["bills", "read"], ["reports", "read"]],
   "get-bill": [["bills", "read"]],
+  "get-bill-activity": [["bills", "read"]],
   "get-latest-bill": [["bills", "read"]],
   "get-client-product": write("bills"),
   "add-bill": write("bills"),
@@ -75,6 +79,7 @@ const ACCESS_RULES = {
   "install-update": write("application"),
 
   "export-data": [["backup", "read"]],
+  "open-backup-folder": [["backup", "read"]],
   "import-products": write("backup"),
   "import-clients": write("backup"),
   "import-field-officers": write("backup"),
@@ -87,6 +92,7 @@ const ACCESS_RULES = {
   "clear-field-officers": write("clearData"),
   "clear-salesmen": write("clearData"),
   "clear-bills": write("clearData"),
+  "clear-all-data": write("clearData"),
 }
 
 module.exports = { ACCESS_RULES }

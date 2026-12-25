@@ -6,7 +6,8 @@ import toast from "react-hot-toast"
 import { useBillFormData } from "../hooks/useBillFormData"
 import { useBillItemEditor } from "../hooks/useBillItemEditor"
 import { useRunOnce } from "../hooks/useRunOnce"
-import { calculateBillTotal, findStockShortages, flattenBillItems } from "../services/billItems"
+import { useUnsavedChanges } from "../hooks/useUnsavedChanges"
+import { calculateBillTotal, findBillProblem, findStockShortages, flattenBillItems } from "../services/billItems"
 import configService from "../services/ConfigService"
 import dataService, { getBillSaveErrorMessage } from "../services/DataService"
 import { ClearListButton } from "./BillItemHelpers"
@@ -53,6 +54,13 @@ export default function BulkBillGeneration() {
     clientId: currentBillClient?._id,
     returnFocusRef: addProductButtonRef,
   })
+
+  useUnsavedChanges(queuedBills.length > 0 || (isBillModalOpen && currentBillItems.length > 0))
+
+  const selectBillClient = (client) => {
+    setCurrentBillClient(client)
+    editor.offerClientPrices(client)
+  }
 
   // Registered on every render, so the shortcuts always act on what is on screen
   useEffect(() => {
@@ -133,9 +141,7 @@ export default function BulkBillGeneration() {
     const billPayload = {
       clientId: currentBillClient._id, clientName: currentBillClient.clientName, clientAddress: currentBillClient.clientAddress || "",
       clientNumber: currentBillClient.clientNumber || "", isFiler: currentBillClient.isFiler,
-      fieldOfficerId: selectedFieldOfficer._id, fieldOfficerName: selectedFieldOfficer.name,
-      salesmanId: selectedSalesman._id, salesmanName: selectedSalesman.name,
-      billDate, items: flattenBillItems(currentBillItems), rawItems: currentBillItems, totalAmount: billTotal,
+      items: flattenBillItems(currentBillItems), rawItems: currentBillItems, totalAmount: billTotal,
     }
 
     if (editingBillIndex !== null) {
@@ -161,9 +167,16 @@ export default function BulkBillGeneration() {
     })
   }
 
+  // The date, officer and salesman above the queue are for all of its bills, also after a change
+  const getBillsToSave = () => queuedBills.map((bill) => ({
+    clientId: bill.clientId, clientName: bill.clientName, clientAddress: bill.clientAddress,
+    fieldOfficerId: selectedFieldOfficer._id, salesmanId: selectedSalesman._id,
+    billDate, items: bill.items, totalAmount: bill.totalAmount,
+  }))
+
   const saveAllQueuedBills = () => runOnce(async () => {
     try {
-      const payload = queuedBills.map((bill) => ({ clientId: bill.clientId, clientName: bill.clientName, clientAddress: bill.clientAddress, fieldOfficerId: selectedFieldOfficer._id, salesmanId: selectedSalesman._id, billDate: bill.billDate, items: bill.items, totalAmount: bill.totalAmount }))
+      const payload = getBillsToSave()
       const savedBills = await window.api.addBills(payload)
       dataService.invalidateCacheOnModification("bills"); dataService.invalidateCacheOnModification("products"); dataService.invalidateCacheOnModification("dashboardStats")
       setSavedBatchResult(savedBills)
@@ -178,6 +191,8 @@ export default function BulkBillGeneration() {
   const handleSaveAllBills = () => {
     if (isSavingBatch) return
     if (!queuedBills.length) { toast.error("There are no bills in the batch queue to save"); return }
+    const problem = getBillsToSave().map(findBillProblem).find(Boolean)
+    if (problem) { toast.error(problem); return }
     const [shortage] = findStockShortages(queuedBills.flatMap((bill) => bill.items), products)
     if (shortage) {
       toast.error(`Batch requires ${shortage.required} of "${shortage.product.productName}", but only ${shortage.product.quantity} are in stock.`)
@@ -185,7 +200,7 @@ export default function BulkBillGeneration() {
     }
     openConfirmationDialog({
       title: "Save all bills?",
-      message: `Save ${queuedBills.length} bills with a total of PKR ${batchStats.totalAmount.toLocaleString()}?`,
+      message: `Save ${queuedBills.length} bills dated ${configService.formatDate(billDate)} with a total of PKR ${batchStats.totalAmount.toLocaleString()}?`,
       confirmLabel: `Save ${queuedBills.length} bills`,
       variant: "primary",
       onConfirm: saveAllQueuedBills,
@@ -366,7 +381,7 @@ export default function BulkBillGeneration() {
                 </div>
                 <ClientPicker
                   clients={clients}
-                  onSelect={setCurrentBillClient}
+                  onSelect={selectBillClient}
                   inputRef={clientSearchRef}
                   placeholder="Search client by name or phone..."
                   inputClassName={PICKER_INPUT_CLASS}

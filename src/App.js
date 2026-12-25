@@ -16,7 +16,8 @@ import Reports from "./components/Reports"
 import ErrorBoundary from "./components/ErrorBoundary"
 import MyProfile from "./components/MyProfile"
 import ProfileCard from "./components/ProfileCard"
-import { LoginScreen, NewPasswordScreen } from "./components/LoginScreen"
+import { LockScreen, LoginScreen, NewPasswordScreen } from "./components/LoginScreen"
+import { useIdleLock } from "./hooks/useIdleLock"
 import { SessionProvider, useSession } from "./hooks/useSession"
 import { canOpenPage, getHomePath, hasSettingsAccess } from "./services/access"
 import { Toaster, toast } from "react-hot-toast"
@@ -90,10 +91,19 @@ function App() {
 
 /** Shows the app only to a logged-in user who has chosen their own password */
 function LoginGate({ children }) {
-  const { session } = useSession()
+  const { session, lock } = useSession()
+  useIdleLock(Boolean(session && !session.isLocked), lock)
+
   if (session === undefined) return null
   if (session === null) return <LoginScreen />
-  return session.mustChangePassword ? <NewPasswordScreen /> : children
+  if (session.mustChangePassword && !session.isLocked) return <NewPasswordScreen />
+  // The page stays in place behind the lock, so that a half-made bill is not lost
+  return (
+    <>
+      {session.isLocked && <LockScreen />}
+      <div className={session.isLocked ? "hidden" : ""}>{!session.mustChangePassword && children}</div>
+    </>
+  )
 }
 
 /** A page, or the user's first allowed page when their role cannot open this one */

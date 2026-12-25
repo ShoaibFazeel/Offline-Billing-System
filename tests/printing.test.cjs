@@ -178,8 +178,8 @@ test("discount and extra discount can be shown apart and add up", () => {
   const { rows, fields } = data.createInvoiceData({ bill: { billId: 1, billDate: "2026-12-24", items: [item], totalAmount: 855 } })
   const { cells } = rows[0]
   assert.deepEqual([cells.regularDiscountPercent, cells.extraDiscountPercent, cells.discountPercent], ["10%", "5%", "10+5%"])
-  assert.deepEqual([cells.regularDiscountAmount, cells.extraDiscountAmount, cells.discountAmount], ["100", "45", "145"])
-  assert.deepEqual([fields.regularDiscountAmount, fields.extraDiscountAmount, fields.discountAmount], [100, 45, 145])
+  assert.deepEqual([cells.regularDiscountAmount, cells.extraDiscountAmount, cells.discountAmount], ["100.00", "45.00", "145.00"])
+  assert.deepEqual([fields.regularDiscountAmount, fields.extraDiscountAmount, fields.discountAmount], ["100.00", "45.00", "145.00"])
 })
 
 test("example bonus items come on top of the paid ones", () => {
@@ -207,4 +207,22 @@ test("a page can start empty and get a table afterwards", () => {
     assert.equal(page.rowCount, 2)
     assert.ok(Math.abs(table.y - 30 * layout.POINTS_PER_MM) < 0.1 && table.y + table.h <= page.height)
   }
+})
+
+test("printed amounts keep the paisa, and gross - discount = total", () => {
+  const print = (items) => {
+    const totalAmount = items.reduce((sum, item) => sum + item.total, 0)
+    return data.createInvoiceData({ bill: { billId: 1, billDate: "2026-12-24", items, totalAmount } })
+  }
+  const item = { productId: "p", productName: "Syrup", quantity: 1, rate: 33.45, total: 33.45 }
+  const three = print([item, item, item])
+  assert.deepEqual(three.rows.map(({ cells }) => [cells.rate, cells.total]), Array(3).fill(["33.45", "33.45"]))
+  assert.equal(three.fields.totalAmount, "100.35")
+
+  const { fields } = print([
+    { ...item, quantity: 5, rate: 100, discount: 10, extraDiscount: 5, total: 427.5 },
+    { ...item, quantity: 3, rate: 12.5, discount: 10, extraDiscount: 5, total: 32.06 },
+    { ...item, isBonus: true, total: 0 },
+  ])
+  assert.deepEqual([fields.grossAmount, fields.discountAmount, fields.totalAmount], ["537.50", "77.94", "459.56"])
 })

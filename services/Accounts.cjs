@@ -11,6 +11,10 @@ const BUILT_IN_ROLES = [
 const DEFAULT_TECH_ADMIN = { username: "Shoaib", password: "techadmin" }
 const DEFAULT_ADMIN = { username: "admin", password: "admin" }
 const MIN_PASSWORD_LENGTH = 6
+// After this many wrong passwords in a row, each further one makes the wait twice as long
+const FREE_ATTEMPTS = 5
+const FIRST_WAIT_SECONDS = 30
+const MAX_WAIT_SECONDS = 15 * 60
 
 function hashPassword(password) {
   const salt = randomBytes(16)
@@ -22,7 +26,12 @@ function isPassword(password, passwordHash) {
   return timingSafeEqual(scryptSync(String(password ?? ""), salt, 64), hash)
 }
 
+// Checked for unknown usernames, so that they take as long as a wrong password
+const UNUSED_PASSWORD_HASH = hashPassword(randomUUID())
+
+/** Returns whether the tables are new, which is the only time the default logins are created */
 function createAccountsSchema(db) {
+  const isNew = !db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'users'").get()
   db.exec(`
     CREATE TABLE IF NOT EXISTS roles (
       _id TEXT PRIMARY KEY,
@@ -38,12 +47,13 @@ function createAccountsSchema(db) {
       mustChangePassword INTEGER DEFAULT 1
     );
   `)
+  return isNew
 }
 
 /** Users, roles and the current login. Every action checks the database, so changes apply at once. */
-function createAccounts(db) {
-  createAccountsSchema(db)
+function createAccounts(db, { now = Date.now } = {}) {
   let currentUserId = null
+  let isLocked = false
 
   const queryOne = (sql, ...params) => db.prepare(sql).get(...params) || null
   const run = (sql, ...params) => db.prepare(sql).run(...params)
@@ -75,16 +85,14 @@ function createAccounts(db) {
   }
 
   db.transaction(() => {
+    const isNew = createAccountsSchema(db)
     for (const { _id, name } of BUILT_IN_ROLES) run("INSERT OR IGNORE INTO roles(_id,name) VALUES(?,?)", _id, name)
-    const hasUser = (roleId) => queryOne("SELECT 1 FROM users WHERE roleId = ?", roleId)
-    if (!hasUser(ADMIN)) {
-      const login = takeOldAdminLogin()
-      insertUser({ ...login, roleId: ADMIN, mustChangePassword: login.password === DEFAULT_ADMIN.password })
-    }
-    if (!hasUser(TECH_ADMIN)) {
-      const nameTaken = queryOne("SELECT 1 FROM users WHERE username = ?", DEFAULT_TECH_ADMIN.username)
-      insertUser({ ...DEFAULT_TECH_ADMIN, username: nameTaken ? "techadmin" : DEFAULT_TECH_ADMIN.username, roleId: TECH_ADMIN })
-    }
+    // Never again later: deleting the users from the file must not bring the default passwords back
+    if (!isNew) return
+    const login = takeOldAdminLogin()
+    insertUser({ ...login, roleId: ADMIN, mustChangePassword: login.password === DEFAULT_ADMIN.password })
+    const nameTaken = queryOne("SELECT 1 FROM users WHERE username = ?", DEFAULT_TECH_ADMIN.username)
+    insertUser({ ...DEFAULT_TECH_ADMIN, username: nameTaken ? "techadmin" : DEFAULT_TECH_ADMIN.username, roleId: TECH_ADMIN })
   })()
 
   // ── Current login ──────────────────────────────────────────────
@@ -103,14 +111,48 @@ function createAccounts(db) {
       isAdmin: isAdminRole(role._id),
       isTechAdmin: role._id === TECH_ADMIN,
       mustChangePassword: user.mustChangePassword === 1,
+      isLocked,
       permissions: rolePermissions(role),
     }
   }
 
+  /** Wrong passwords in a row, kept in the database so that restarting the app does not help */
+  function getAttempts() {
+    try {
+      const { failures, waitUntil } = JSON.parse(queryOne("SELECT data FROM settings WHERE type = 'login-attempts'").data)
+      return { failures: Number(failures) || 0, waitUntil: Number(waitUntil) || 0 }
+    } catch {
+      return { failures: 0, waitUntil: 0 }
+    }
+  }
+
+  /** Every password check of the app goes through here, so that nobody can try them all */
+  function checkPassword(password, passwordHash, message) {
+    const { failures, waitUntil } = getAttempts()
+    // The longest wait also holds when the computer's clock was turned back
+    const secondsLeft = Math.min(Math.ceil((waitUntil - now()) / 1000), MAX_WAIT_SECONDS)
+    if (secondsLeft > 0) {
+      const wait = secondsLeft > 60 ? `${Math.ceil(secondsLeft / 60)} minutes` : `${secondsLeft} seconds`
+      throw new Error(`Too many wrong passwords. Please try again in ${wait}.`)
+    }
+    if (isPassword(password, passwordHash)) {
+      run("DELETE FROM settings WHERE type = 'login-attempts'")
+      return
+    }
+    const extraFailures = failures + 1 - FREE_ATTEMPTS
+    const waitSeconds = extraFailures < 0 ? 0 : Math.min(FIRST_WAIT_SECONDS * 2 ** extraFailures, MAX_WAIT_SECONDS)
+    run(
+      "INSERT OR REPLACE INTO settings(type,data) VALUES('login-attempts',?)",
+      JSON.stringify({ failures: failures + 1, waitUntil: now() + waitSeconds * 1000 }),
+    )
+    throw new Error(message)
+  }
+
   function login({ username, password } = {}) {
-    currentUserId = null
+    logout()
+    if (!queryOne("SELECT 1 FROM users")) throw new Error("The logins are missing from the database. Please contact support.")
     const user = queryOne("SELECT * FROM users WHERE username = ?", String(username ?? "").trim())
-    if (!user || !isPassword(password, user.passwordHash)) throw new Error("Wrong username or password")
+    checkPassword(password, user?.passwordHash || UNUSED_PASSWORD_HASH, "Wrong username or password")
     if (!user.isActive) throw new Error("This account is turned off. Please ask your admin.")
     currentUserId = user._id
     return getSession()
@@ -118,6 +160,23 @@ function createAccounts(db) {
 
   function logout() {
     currentUserId = null
+    isLocked = false
+  }
+
+  /** Keeps the user logged in, but nothing works until they enter their password */
+  function lock() {
+    isLocked = currentUserId !== null
+  }
+
+  function unlock(password) {
+    const user = queryOne("SELECT * FROM users WHERE _id = ? AND isActive = 1", currentUserId)
+    if (!user) {
+      logout()
+      return null
+    }
+    checkPassword(password, user.passwordHash, "Wrong password")
+    isLocked = false
+    return getSession()
   }
 
   const can = (key, level) => hasLevel(getSession()?.permissions, key, level)
@@ -127,6 +186,7 @@ function createAccounts(db) {
     if (rule === "public") return
     const session = getSession()
     if (!session) throw new Error("Please log in first")
+    if (session.isLocked) throw new Error("The app is locked. Please enter your password.")
     if (rule === "signedIn") return
     if (session.mustChangePassword) throw new Error("Please choose a new password first")
     if (rule === "user") return
@@ -169,7 +229,7 @@ function createAccounts(db) {
 
   function updateOwnAccount({ username, currentPassword, newPassword } = {}) {
     const user = queryOne("SELECT * FROM users WHERE _id = ?", currentUserId)
-    if (!isPassword(currentPassword, user.passwordHash)) throw new Error("Your current password is wrong")
+    checkPassword(currentPassword, user.passwordHash, "Your current password is wrong")
     const name = checkUsername(username ?? user.username, user._id)
     if (newPassword) {
       checkNewPassword(newPassword)
@@ -247,9 +307,13 @@ function createAccounts(db) {
     run("DELETE FROM users WHERE _id = ?", getManagedUser(userId)._id)
   }
 
+  const getUserLabel = (userId) => queryOne("SELECT username FROM users WHERE _id = ?", userId)?.username || "unknown user"
+  const getRoleLabel = (roleId) => queryOne("SELECT name FROM roles WHERE _id = ?", roleId)?.name || "unknown role"
+
   return {
-    getSession, login, logout, can, authorize, updateOwnAccount,
+    getSession, login, logout, lock, unlock, can, authorize, updateOwnAccount,
     getRoles, saveRole, deleteRole, addUser, updateUser, resetUserPassword, deleteUser,
+    getUserLabel, getRoleLabel,
   }
 }
 

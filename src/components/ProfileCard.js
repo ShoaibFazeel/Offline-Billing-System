@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react"
 import { Link } from "react-router-dom"
 import { useSession } from "../hooks/useSession"
+import { confirmLeaving } from "../hooks/useUnsavedChanges"
 import { hasSettingsAccess } from "../services/access"
 
 const itemClass = "block w-full text-left px-4 py-2.5 text-xs font-bold text-slate-200 hover:bg-slate-700 hover:text-white transition-colors"
@@ -32,7 +33,7 @@ export default function ProfileCard({ sidebarOpen }) {
         <div className="absolute bottom-full left-3 mb-1 w-56 bg-slate-800 border border-slate-700 rounded-xl shadow-2xl overflow-hidden">
           <Link to="/profile" onClick={close} className={itemClass}>My Profile</Link>
           {hasSettingsAccess(session, can) && <Link to="/settings" onClick={close} className={itemClass}>Settings</Link>}
-          <button type="button" onClick={logout} className={`${itemClass} border-t border-slate-700`}>Log Out</button>
+          <button type="button" onClick={() => confirmLeaving() && logout()} className={`${itemClass} border-t border-slate-700`}>Log Out</button>
         </div>
       )}
       <button

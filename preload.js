@@ -7,6 +7,8 @@ contextBridge.exposeInMainWorld("api", {
   getSession: () => ipcRenderer.invoke("get-session"),
   login: (credentials) => ipcRenderer.invoke("login", credentials),
   logout: () => ipcRenderer.invoke("logout"),
+  lockSession: () => ipcRenderer.invoke("lock-session"),
+  unlockSession: (password) => ipcRenderer.invoke("unlock-session", password),
   updateOwnAccount: (changes) => ipcRenderer.invoke("update-own-account", changes),
   getRoles: () => ipcRenderer.invoke("get-roles"),
   saveRole: (role) => ipcRenderer.invoke("save-role", role),
@@ -15,6 +17,7 @@ contextBridge.exposeInMainWorld("api", {
   updateUser: (changes) => ipcRenderer.invoke("update-user", changes),
   resetUserPassword: (reset) => ipcRenderer.invoke("reset-user-password", reset),
   deleteUser: (userId) => ipcRenderer.invoke("delete-user", userId),
+  getActivity: (opts) => ipcRenderer.invoke("get-activity", opts),
 
   // Products
   getProducts: (opts) => ipcRenderer.invoke("get-products", opts),
@@ -53,6 +56,7 @@ contextBridge.exposeInMainWorld("api", {
   // Bills
   getBills: (opts) => ipcRenderer.invoke("get-bills", opts),
   getBill: (billId) => ipcRenderer.invoke("get-bill", billId),
+  getBillActivity: (billId) => ipcRenderer.invoke("get-bill-activity", billId),
   getLatestBill: () => ipcRenderer.invoke("get-latest-bill"),
   addBill: (bill) => ipcRenderer.invoke("add-bill", bill),
   addBills: (bills) => ipcRenderer.invoke("add-bills", bills),
@@ -77,6 +81,8 @@ contextBridge.exposeInMainWorld("api", {
   clearProducts: () => ipcRenderer.invoke("clear-products"),
   clearClients: () => ipcRenderer.invoke("clear-clients"),
   clearBills: () => ipcRenderer.invoke("clear-bills"),
+  clearAllData: () => ipcRenderer.invoke("clear-all-data"),
+  openBackupFolder: () => ipcRenderer.invoke("open-backup-folder"),
 
   // PDF Handling
   openPdf: (pdfData) => ipcRenderer.invoke("open-pdf", pdfData),

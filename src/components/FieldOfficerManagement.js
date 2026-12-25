@@ -47,8 +47,8 @@ function FieldOfficerManagement() {
   useEffect(() => {
     const handleKeyDown = (e) => {
       if ((e.metaKey || e.ctrlKey) && (e.key === "a" || e.key === "A")) {
-        e.preventDefault()
-        if (canEdit && document.activeElement.tagName !== "INPUT" && document.activeElement.tagName !== "TEXTAREA") {
+        if (canEdit && !isModalOpen && document.activeElement.tagName !== "INPUT" && document.activeElement.tagName !== "TEXTAREA") {
+          e.preventDefault()
           setCurrentFieldOfficer({
             name: "",
             phoneNumber: "",
@@ -68,7 +68,7 @@ function FieldOfficerManagement() {
               formRef.current.dispatchEvent(new Event("submit", { cancelable: true, bubbles: true }))
             }
           }
-        } else if ((e.metaKey || e.ctrlKey) && (e.key === "c" || e.key === "C")) {
+        } else if (e.key === "Escape") {
           e.preventDefault()
           setIsModalOpen(false)
         }

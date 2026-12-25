@@ -23,11 +23,17 @@ Everything is stored in an SQLite database on disk, and each bill is written as 
 
 The data is only on that computer, so make a backup regularly from **Settings** and keep a copy somewhere else, such as a USB drive.
 
+The app also saves a backup by itself each time before data is imported or cleared, and keeps the newest 20 in the `backups` folder next to the database. Open it with **Settings > Backup & Restore > Open Backup Folder**. This does not replace your own copy on another drive.
+
+The database file is not encrypted. Protect the Windows account with a password, so that others cannot open the file.
+
 ## Users and roles
 
 The app asks for a login each time it opens. A new installation has an **Admin** account with the username `admin` and password `admin`, and asks for a new password the first time it is used. When you update from version 1.1.2 or older, the admin login you had set up for Settings is kept.
 
 An admin creates roles under **Settings > Manage Roles**. For each area, such as bills, inventory or reports, the role gets no access, read-only, or read and write. Then add users to the role: they choose their own password at their first login, and again after an admin resets it.
+
+After 5 wrong passwords the login waits, longer each time. The app locks after 15 minutes without use, and keeps a half-made bill open behind the lock. Under **Settings > Activity**, admins see who created, changed or cancelled bills, and other changes. Lowering a saved bill needs the **Cancel invoices** permission.
 
 Users change their own username and password under **My Profile**. A backup does not include users and roles, so add them again when you move to another computer.
 

@@ -1,7 +1,9 @@
+import { calculateItemTotal, roundMoney } from "../../services/billRules.cjs"
 import configService from "../services/ConfigService.js"
 
 const oneLine = (value) => String(value ?? "").replace(/[\r\n]+/g, " ").trim()
-const wholeAmount = (value) => `${Math.round(value || 0)}.00`
+const formatAmount = (value) => roundMoney(value || 0).toFixed(2)
+const formatOptionalAmount = (value) => (value ? formatAmount(value) : "-")
 const upperCase = (value) => oneLine(value).toUpperCase()
 
 /** Values that every document can show */
@@ -20,13 +22,13 @@ function getCommonFields(companyInfo) {
   }
 }
 
-/** Regular and extra discount combined, as an amount */
-const getDiscountAmount = ({ quantity, rate, discount, extraDiscount }) => {
-  const gross = quantity * rate
-  return gross - gross * (1 - (discount || 0) / 100) * (1 - (extraDiscount || 0) / 100)
+/** An item's amounts in whole paisa, so that gross - discount = total on every line and for the bill */
+function getItemAmounts(item) {
+  const gross = roundMoney(item.quantity * item.rate)
+  const discount = roundMoney(gross - calculateItemTotal(item))
+  const extraDiscount = roundMoney(item.quantity * item.rate * (1 - (item.discount || 0) / 100) * ((item.extraDiscount || 0) / 100))
+  return { gross, discount, extraDiscount, regularDiscount: roundMoney(discount - extraDiscount) }
 }
-const getExtraDiscountAmount = ({ quantity, rate, discount, extraDiscount }) =>
-  quantity * rate * (1 - (discount || 0) / 100) * ((extraDiscount || 0) / 100)
 const getDiscountPercent = ({ discount, extraDiscount }) =>
   extraDiscount ? `${discount || 0}+${extraDiscount}%` : discount ? `${discount}%` : "-"
 
@@ -41,9 +43,8 @@ export function createInvoiceData({ bill, client, companyInfo, fieldOfficer, sal
     const company = oneLine(product.companyName)
     const packSize = oneLine(product.containerSize)
     const discountPercent = getDiscountPercent(item)
-    const discount = Math.round(getDiscountAmount(item))
-    const extraDiscount = Math.round(getExtraDiscountAmount(item))
-    const discountAmount = String(discount || "-")
+    const amounts = item.isBonus ? {} : getItemAmounts(item)
+    const discountAmount = formatOptionalAmount(amounts.discount)
     const productName = oneLine(item.productName)
     return {
       type: "item",
@@ -57,22 +58,20 @@ export function createInvoiceData({ bill, client, companyInfo, fieldOfficer, sal
         codeNumber: oneLine(product.codeNumber),
         quantity: item.isBonus ? "-" : item.quantity,
         bonus: item.isBonus ? item.quantity : "-",
-        rate: wholeAmount(item.rate),
+        rate: formatAmount(item.rate),
         discount: showDiscountAsAmount ? discountAmount : discountPercent,
         discountPercent,
         discountAmount,
-        // The two parts always add up to the whole discount
         regularDiscountPercent: item.discount ? `${item.discount}%` : "-",
-        regularDiscountAmount: String(discount - extraDiscount || "-"),
+        regularDiscountAmount: formatOptionalAmount(amounts.regularDiscount),
         extraDiscountPercent: item.extraDiscount ? `${item.extraDiscount}%` : "-",
-        extraDiscountAmount: String(extraDiscount || "-"),
-        total: item.isBonus ? "Free" : wholeAmount(item.total),
+        extraDiscountAmount: formatOptionalAmount(amounts.extraDiscount),
+        total: item.isBonus ? "Free" : formatAmount(item.total),
       },
     }
   })
 
-  const totalDiscount = Math.round(sum(paidItems, getDiscountAmount))
-  const totalExtraDiscount = Math.round(sum(paidItems, getExtraDiscountAmount))
+  const sumAmounts = (name) => formatAmount(sum(paidItems, (item) => getItemAmounts(item)[name]))
 
   // The client, officer and salesman may have been deleted since the bill was made
   return {
@@ -90,11 +89,11 @@ export function createInvoiceData({ bill, client, companyInfo, fieldOfficer, sal
       officerPhone: oneLine(fieldOfficer?.phoneNumber),
       salesmanName: oneLine(salesman?.name) || "N/A",
       salesmanPhone: oneLine(salesman?.phoneNumber),
-      grossAmount: sum(paidItems, (item) => item.quantity * item.rate).toFixed(2),
-      discountAmount: totalDiscount,
-      regularDiscountAmount: totalDiscount - totalExtraDiscount,
-      extraDiscountAmount: totalExtraDiscount,
-      totalAmount: wholeAmount(bill.totalAmount),
+      grossAmount: sumAmounts("gross"),
+      discountAmount: sumAmounts("discount"),
+      regularDiscountAmount: sumAmounts("regularDiscount"),
+      extraDiscountAmount: sumAmounts("extraDiscount"),
+      totalAmount: formatAmount(bill.totalAmount),
       itemCount: rows.length,
       totalQuantity: sum(bill.items, (item) => Number(item.quantity) || 0),
     },
@@ -112,7 +111,7 @@ export function createDailyReportData({ groups, companyInfo, dateFilter }) {
   const sumBills = (bills) => bills.reduce((sum, bill) => sum + (bill.totalAmount || 0), 0)
   const bills = groups.flatMap((group) => group.bills)
   return {
-    fields: { ...getReportFields(companyInfo, dateFilter), recordCount: bills.length, totalAmount: wholeAmount(sumBills(bills)) },
+    fields: { ...getReportFields(companyInfo, dateFilter), recordCount: bills.length, totalAmount: formatAmount(sumBills(bills)) },
     rows: groups.flatMap((group) => [
       { type: "group", text: oneLine(group.groupName) },
       ...group.bills.map((bill) => ({
@@ -122,10 +121,10 @@ export function createDailyReportData({ groups, companyInfo, dateFilter }) {
           date: configService.formatDate(bill.billDate),
           party: upperCase(bill.clientName),
           address: upperCase(bill.clientAddress),
-          amount: wholeAmount(bill.totalAmount),
+          amount: formatAmount(bill.totalAmount),
         },
       })),
-      { type: "subtotal", text: `Subtotal (${group.bills.length} invoices):`, cells: { amount: wholeAmount(sumBills(group.bills)) } },
+      { type: "subtotal", text: `Subtotal (${group.bills.length} invoices):`, cells: { amount: formatAmount(sumBills(group.bills)) } },
     ]),
   }
 }
@@ -139,7 +138,7 @@ export function createSalesReportData({ sales, details, companyInfo, dateFilter 
       ...Object.fromEntries(Object.entries(details).map(([key, value]) => [key, oneLine(value)])),
       recordCount: sales.length,
       totalQuantity: sales.reduce((sum, sale) => sum + sale.quantity, 0),
-      totalAmount: wholeAmount(sales.reduce((sum, sale) => sum + getAmount(sale), 0)),
+      totalAmount: formatAmount(sales.reduce((sum, sale) => sum + getAmount(sale), 0)),
     },
     rows: sales.map((sale) => ({
       type: "item",
@@ -156,7 +155,7 @@ export function createSalesReportData({ sales, details, companyInfo, dateFilter 
         regularDiscount: `${sale.discount || 0}%`,
         extraDiscount: `${sale.extraDiscount || 0}%`,
         bonus: sale.isBonus ? sale.quantity : "-",
-        amount: sale.isBonus ? "Free" : wholeAmount(getAmount(sale)),
+        amount: sale.isBonus ? "Free" : formatAmount(getAmount(sale)),
       },
     })),
   }

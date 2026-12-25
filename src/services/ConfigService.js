@@ -98,13 +98,14 @@ class ConfigService {
         try {
             if (typeof date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(date.trim())) {
                 const dateValue = new Date(`${date.trim()}T12:00:00.000Z`)
-                if (Number.isNaN(dateValue.getTime())) return "Invalid Date"
+                if (Number.isNaN(dateValue.getTime())) return "No date"
                 return dateValue.toLocaleDateString(this.config.locale, {
                     ...this.getDateOptions(extraOptions),
                     timeZone: "UTC",
                 })
             }
-            const d = date instanceof Date ? date : new Date(date)
+            const d = date instanceof Date ? date : new Date(date || NaN)
+            if (Number.isNaN(d.getTime())) return "No date"
             return d.toLocaleDateString(this.config.locale, this.getDateOptions(extraOptions))
         } catch (error) {
             console.error("Error formatting date:", error)

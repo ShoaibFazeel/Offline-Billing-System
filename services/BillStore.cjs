@@ -1,5 +1,6 @@
 const { randomUUID } = require("crypto")
 const { toIsoDate, toBillDate, getBillCalendarDate } = require("./billDates.cjs")
+const { calculateBillTotal, calculateItemTotal, completeItems, findBillProblem } = require("./billRules.cjs")
 
 function generateId() {
   return randomUUID()
@@ -62,7 +63,8 @@ function createSchema(db) {
       billDate TEXT DEFAULT '',
       totalAmount REAL DEFAULT 0,
       items TEXT DEFAULT '[]',
-      isCancelled INTEGER DEFAULT 0
+      isCancelled INTEGER DEFAULT 0,
+      stockTaken TEXT
     );
     CREATE INDEX IF NOT EXISTS idx_bills_date ON bills(billDate);
     CREATE INDEX IF NOT EXISTS idx_bills_client ON bills(clientId);
@@ -88,6 +90,17 @@ function createSchema(db) {
   addMissingColumn(db, "products", "batchNumber", "TEXT DEFAULT ''")
   addMissingColumn(db, "products", "codeNumber", "TEXT DEFAULT ''")
   addMissingColumn(db, "bills", "isCancelled", "INTEGER DEFAULT 0")
+  addMissingColumn(db, "bills", "stockTaken", "TEXT")
+  removeCopiedPurchasePrices(db)
+}
+
+/**
+ * Versions up to 1.1.2 had no field for the purchase price and stored a copy of the selling price.
+ * Done once, so that a purchase price entered later may be equal to the selling price.
+ */
+function removeCopiedPurchasePrices(db) {
+  const isFirstRun = db.prepare("INSERT OR IGNORE INTO settings(type,data) VALUES('purchase-prices-checked','{}')").run().changes === 1
+  if (isFirstRun) db.prepare("UPDATE products SET purchasePrice = 0 WHERE purchasePrice = productPrice").run()
 }
 
 function addMissingColumn(db, table, column, definition) {
@@ -95,26 +108,43 @@ function addMissingColumn(db, table, column, definition) {
   if (!columns.some(({ name }) => name === column)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`)
 }
 
+/** null when it is missing or damaged, which keeps the rest of a bill readable */
+function parseJson(text) {
+  try {
+    return JSON.parse(text)
+  } catch {
+    return null
+  }
+}
+
+/** The quantity of each product, bonus items included */
+function countProducts(items) {
+  const quantities = new Map()
+  for (const { productId, quantity } of items) {
+    if (productId) quantities.set(productId, (quantities.get(productId) || 0) + quantity)
+  }
+  return quantities
+}
+
 /** Parse a bill row: inflate items JSON and fix boolean/number fields */
 function parseBill(row) {
   if (!row) return null
-  let items = []
-  try {
-    items = JSON.parse(row.items || "[]")
-  } catch {
-    // Keep the bill readable when its items are damaged
-  }
   return {
     ...row,
     billDate: getBillCalendarDate(row.billDate),
-    items,
+    items: completeItems(parseJson(row.items)),
+    stockTaken: parseJson(row.stockTaken),
     totalAmount: Number(row.totalAmount || 0),
     isCancelled: Boolean(row.isCancelled),
   }
 }
 
-/** Everything that saves, changes or looks up bills, together with the stock they use */
-function createBillStore(db) {
+/**
+ * Everything that saves, changes or looks up bills, together with the stock they use.
+ * recordActivity(description, billKey) is told about each change. canReduceBills says whether the
+ * current user may make a saved bill smaller, which does the same as cancelling part of it.
+ */
+function createBillStore(db, { recordActivity = () => {}, canReduceBills = () => true } = {}) {
   const run = (sql, params = []) => db.prepare(sql).run(...params)
   const queryAll = (sql, params = []) => db.prepare(sql).all(...params)
   const queryOne = (sql, params = []) => db.prepare(sql).get(...params) || null
@@ -122,25 +152,41 @@ function createBillStore(db) {
   const findBill = (id) => parseBill(queryOne("SELECT * FROM bills WHERE _id = ?", [id]))
 
   /**
-   * Add stock back (refund) or take it out. Throws when there is not enough stock, so the
-   * surrounding transaction rolls back and a later refund always matches what was deducted.
+   * Take the stock for the new items out, or return what is no longer needed. A bill remembers how
+   * much it took of each product, so a product that was unlimited at the time of sale never gets
+   * back stock it did not give. Throws when there is not enough, which rolls the transaction back.
    */
-  function updateProductQuantities(items, isRefund = false) {
-    const quantities = new Map()
-    for (const item of items) {
-      if (item.productId) {
-        quantities.set(item.productId, (quantities.get(item.productId) || 0) + (item.quantity || 0))
-      }
-    }
-    for (const [productId, quantity] of quantities) {
+  function moveStock(newItems, originalBill) {
+    const before = countProducts(originalBill?.items || [])
+    const after = countProducts(newItems)
+    // Older bills did not remember it: they took everything
+    const takenBefore = originalBill ? originalBill.stockTaken || Object.fromEntries(before) : {}
+    const taken = {}
+
+    for (const productId of new Set([...before.keys(), ...after.keys()])) {
       const product = queryOne("SELECT * FROM products WHERE _id = ?", [productId])
       if (!product || product.hasInfiniteQuantity === 1) continue
+
+      const quantityBefore = takenBefore[productId] || 0
+      const quantity = Math.max(0, quantityBefore + (after.get(productId) || 0) - (before.get(productId) || 0))
+      const required = quantity - quantityBefore
       const available = Number(product.quantity)
-      if (!isRefund && quantity > available) {
-        throw new Error(`Insufficient stock for ${product.productName}. Available: ${available}, Required: ${quantity}`)
+      if (required > 0 && required > available) {
+        throw new Error(`Insufficient stock for ${product.productName}. Available: ${available}, Required: ${required}`)
       }
-      run("UPDATE products SET quantity = ? WHERE _id = ?", [isRefund ? available + quantity : available - quantity, productId])
+      run("UPDATE products SET quantity = ? WHERE _id = ?", [available - required, productId])
+      taken[productId] = quantity
     }
+    return JSON.stringify(taken)
+  }
+
+  /** The bill as it will be stored. Its amounts are calculated here, whatever the screen sent. */
+  function checkBill(bill) {
+    const checked = { ...bill, billDate: getBillCalendarDate(toBillDate(bill?.billDate)) }
+    const problem = findBillProblem(checked)
+    if (problem) throw new Error(problem)
+    const items = completeItems(ensureItemsHaveIds(bill.items)).map((item) => ({ ...item, total: calculateItemTotal(item) }))
+    return { ...checked, items, totalAmount: calculateBillTotal(items) }
   }
 
   /** Keep each item's cost as it was when sold, so later price changes don't alter past profit */
@@ -148,8 +194,8 @@ function createBillStore(db) {
     return items.map((item) => {
       const original = originalItems.find((candidate) => candidate._id === item._id && candidate.productId === item.productId)
       if (original?.purchasePrice) return { ...item, purchasePrice: original.purchasePrice }
-      const product = queryOne("SELECT productPrice, purchasePrice FROM products WHERE _id = ?", [item.productId])
-      return { ...item, purchasePrice: knownPurchasePrice(product) }
+      const product = queryOne("SELECT purchasePrice FROM products WHERE _id = ?", [item.productId])
+      return { ...item, purchasePrice: Number(product?.purchasePrice) || 0 }
     })
   }
 
@@ -165,29 +211,43 @@ function createBillStore(db) {
     }
   }
 
-  function insertBill(bill) {
-    // Cancelled bills stay in the table, so their numbers are never given out again
-    const billId = Number(queryOne("SELECT MAX(CAST(billId AS INTEGER)) AS maxId FROM bills")?.maxId || 0) + 1
-    const items = addPurchasePrices(ensureItemsHaveIds(bill.items))
+  /** The highest number ever used. Cancelled bills stay in the table and count too. */
+  function getLastBillNumber() {
+    const highest = Number(queryOne("SELECT MAX(CAST(billId AS INTEGER)) AS maxId FROM bills")?.maxId || 0)
+    return Math.max(highest, Number(queryOne("SELECT data FROM settings WHERE type = 'last-bill-number'")?.data || 0))
+  }
+
+  /** Call before bills are deleted or replaced, so that no invoice number is given out twice */
+  function keepBillNumber() {
+    run("INSERT OR REPLACE INTO settings(type,data) VALUES('last-bill-number',?)", [String(getLastBillNumber())])
+  }
+
+  function insertBill(input) {
+    const bill = checkBill(input)
+    const billId = getLastBillNumber() + 1
+    // An imported bill can have this number as its key
+    const _id = findBill(String(billId)) ? generateId() : String(billId)
+    const items = addPurchasePrices(bill.items)
 
     run(
-      "INSERT INTO bills(_id,billId,clientId,clientName,clientAddress,fieldOfficerId,salesmanId,billDate,totalAmount,items) VALUES(?,?,?,?,?,?,?,?,?,?)",
+      "INSERT INTO bills(_id,billId,clientId,clientName,clientAddress,fieldOfficerId,salesmanId,billDate,totalAmount,items,stockTaken) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
       [
-        String(billId),
+        _id,
         billId,
-        bill.clientId || "",
+        bill.clientId,
         bill.clientName || "",
         bill.clientAddress || "",
         bill.fieldOfficerId || "",
         bill.salesmanId || "",
-        toBillDate(bill.billDate),
-        Number(bill.totalAmount) || 0,
+        bill.billDate,
+        bill.totalAmount,
         JSON.stringify(items),
+        moveStock(items),
       ]
     )
-    updateProductQuantities(items)
     rememberClientPrices({ ...bill, items })
-    return findBill(String(billId))
+    recordActivity(`Created bill #${billId} for ${bill.clientName}, total ${bill.totalAmount.toFixed(2)}`, _id)
+    return findBill(_id)
   }
 
   function addBills(bills) {
@@ -195,30 +255,35 @@ function createBillStore(db) {
     return db.transaction(() => bills.map(insertBill))()
   }
 
-  function updateBill(bill) {
+  function updateBill(input) {
     db.transaction(() => {
-      const originalBill = findBill(bill._id)
-      if (!originalBill) throw new Error(`Bill ${bill._id} not found`)
+      const originalBill = findBill(input?._id)
+      if (!originalBill) throw new Error("This bill does not exist")
       if (originalBill.isCancelled) throw new Error("A cancelled bill cannot be changed")
 
-      const items = addPurchasePrices(ensureItemsHaveIds(bill.items), originalBill.items)
-      updateProductQuantities(originalBill.items, true)
-      updateProductQuantities(items)
+      const bill = checkBill(input)
+      if (isSmaller(bill, originalBill) && !canReduceBills()) {
+        throw new Error("Your role can only add to a saved bill. To lower it, ask someone who may cancel invoices.")
+      }
+
+      const items = addPurchasePrices(bill.items, originalBill.items)
       run(
-        "UPDATE bills SET clientId=?,clientName=?,clientAddress=?,fieldOfficerId=?,salesmanId=?,billDate=?,totalAmount=?,items=? WHERE _id=?",
+        "UPDATE bills SET clientId=?,clientName=?,clientAddress=?,fieldOfficerId=?,salesmanId=?,billDate=?,totalAmount=?,items=?,stockTaken=? WHERE _id=?",
         [
-          bill.clientId || "",
+          bill.clientId,
           bill.clientName || "",
           bill.clientAddress || "",
           bill.fieldOfficerId || "",
           bill.salesmanId || "",
-          toBillDate(bill.billDate),
-          Number(bill.totalAmount) || 0,
+          bill.billDate,
+          bill.totalAmount,
           JSON.stringify(items),
-          bill._id,
+          moveStock(items, originalBill),
+          originalBill._id,
         ]
       )
       rememberClientPrices({ ...bill, items })
+      recordActivity(`Edited bill #${originalBill.billId}: ${describeChanges(originalBill, bill)}`, originalBill._id)
     })()
   }
 
@@ -228,8 +293,9 @@ function createBillStore(db) {
       const bill = findBill(id)
       if (!bill) throw new Error("Bill not found")
       if (bill.isCancelled) throw new Error("Bill is already cancelled")
-      updateProductQuantities(bill.items, true)
+      moveStock([], bill)
       run("UPDATE bills SET isCancelled = 1 WHERE _id = ?", [id])
+      recordActivity(`Cancelled bill #${bill.billId} for ${bill.clientName}, total ${bill.totalAmount.toFixed(2)}`, id)
     })()
   }
 
@@ -326,16 +392,29 @@ function createBillStore(db) {
     }
   }
 
-  return { addBills, updateBill, cancelBill, getBill, getBills, getLatestBill, getClientProduct, getDashboardStats }
+  return { addBills, updateBill, cancelBill, keepBillNumber, getBill, getBills, getLatestBill, getClientProduct, getDashboardStats }
 }
 
-/**
- * A product's purchase price, or 0 when nobody has entered one. Versions up to 1.1.2 had no field
- * for it and stored a copy of the selling price instead, so an equal price counts as not entered.
- */
-function knownPurchasePrice(product) {
-  const purchasePrice = Number(product?.purchasePrice) || 0
-  return purchasePrice === Number(product?.productPrice) ? 0 : purchasePrice
+function isSmaller(bill, originalBill) {
+  const quantities = countProducts(bill.items)
+  return (
+    bill.totalAmount < originalBill.totalAmount ||
+    [...countProducts(originalBill.items)].some(([productId, quantity]) => (quantities.get(productId) || 0) < quantity)
+  )
 }
 
-module.exports = { createBillStore, createSchema, ensureItemsHaveIds, generateId, knownPurchasePrice }
+/** For the activity log, such as "total 500.00 to 300.00, Syrup 5 to 3" */
+function describeChanges(before, after) {
+  const names = new Map([...before.items, ...after.items].map((item) => [item.productId, item.productName]))
+  const [quantitiesBefore, quantitiesAfter] = [countProducts(before.items), countProducts(after.items)]
+  const values = [
+    ["client", before.clientName, after.clientName],
+    ["date", before.billDate || "none", after.billDate],
+    ["total", before.totalAmount.toFixed(2), after.totalAmount.toFixed(2)],
+    ...[...names].map(([productId, name]) => [name, quantitiesBefore.get(productId) || 0, quantitiesAfter.get(productId) || 0]),
+  ]
+  const changes = values.filter(([, from, to]) => from !== to).map(([name, from, to]) => `${name} ${from} to ${to}`)
+  return changes.join(", ") || "no change to client, date, total or quantities"
+}
+
+module.exports = { createBillStore, createSchema, ensureItemsHaveIds, generateId }

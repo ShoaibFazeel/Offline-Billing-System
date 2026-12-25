@@ -2,7 +2,12 @@ const { test, beforeEach, afterEach } = require("node:test")
 const assert = require("node:assert/strict")
 const Database = require("better-sqlite3")
 const { createBillStore, createSchema } = require("../services/BillStore.cjs")
-const { importAllData } = require("../services/JsonBackupImporter.cjs")
+const fs = require("node:fs")
+const os = require("node:os")
+const path = require("node:path")
+const { importAllData, importRecords } = require("../services/RecordImporter.cjs")
+const { createActivityLog } = require("../services/ActivityLog.cjs")
+const { createSafetyBackups } = require("../services/SafetyBackups.cjs")
 
 let db
 let store
@@ -52,7 +57,7 @@ test("cancelling returns stock once, and the bill can't be changed afterwards", 
 })
 
 test("cancelled bills stay in the history but not in totals, reports or the dashboard", () => {
-  const [first] = store.addBills([bill(), bill({ totalAmount: 50 })])
+  const [first] = store.addBills([bill(), bill({ items: [item({ quantity: 0.5 })] })])
   store.cancelBill(first._id)
 
   const page = store.getBills({ limit: 50 })
@@ -103,8 +108,13 @@ test("an item keeps the cost it had when it was sold", () => {
   assert.equal(store.getBill(saved._id).items[0].purchasePrice, 60)
 })
 
-test("a purchase price copied from the selling price counts as not entered", () => {
+test("selling at the purchase price is recorded, but the copies of older versions are removed once", () => {
   db.prepare("UPDATE products SET purchasePrice = 100 WHERE _id = 'p1'").run()
+  createSchema(db)
+  assert.equal(store.addBills([bill()])[0].items[0].purchasePrice, 100)
+
+  db.prepare("DELETE FROM settings WHERE type = 'purchase-prices-checked'").run() // as before the update
+  createSchema(db)
   assert.equal(store.addBills([bill()])[0].items[0].purchasePrice, 0)
 })
 
@@ -123,7 +133,7 @@ test("a database from an older version keeps its bills and gets the new column",
   createSchema(old) // every start runs it again
   const oldStore = createBillStore(old)
   assert.equal(oldStore.getBill("7").isCancelled, false)
-  assert.equal(oldStore.addBills([bill({ items: [] })])[0].billId, 8)
+  assert.equal(oldStore.addBills([bill()])[0].billId, 8)
   old.close()
 })
 
@@ -148,7 +158,123 @@ test("backup and restore gives back the same data", () => {
 test("a damaged backup changes nothing", () => {
   store.addBills([bill()])
   assert.throws(() => importAllData(db, { products: [] }), /missing/)
-  assert.throws(() => importAllData(db, { products: [{ _id: "x" }, { _id: "x" }], clients: [], bills: [], fieldOfficers: [], salesmen: [] }))
+  assert.throws(() => importAllData(db, { products: [{ _id: "x", productName: "X" }, { _id: "x", productName: "X" }], clients: [], bills: [], fieldOfficers: [], salesmen: [] }), /twice/)
   assert.equal(store.getBills().length, 1)
   assert.equal(stockOf("p1"), 8)
+})
+
+test("amounts are calculated by the backend, and impossible bills are refused", () => {
+  assert.equal(store.addBills([bill({ totalAmount: 1, items: [item({ total: 1 })] })])[0].totalAmount, 200)
+  const [saved] = store.addBills([bill()])
+  for (const changes of [{ items: [] }, { items: [item({ quantity: -500 })] }, { items: [item({ discount: 150 })] }, { billDate: "" }, { clientId: "" }]) {
+    assert.throws(() => store.addBills([bill(changes)]), /Please|must be/)
+    assert.throws(() => store.updateBill({ ...saved, ...changes }), /Please|must be/)
+  }
+  assert.equal(stockOf("p1"), 6)
+})
+
+test("a product that was unlimited when sold gets no stock back", () => {
+  addProduct("u", { hasInfiniteQuantity: 1, quantity: 0 })
+  const [saved] = store.addBills([bill({ items: [item({ productId: "u", quantity: 7 })] })])
+  db.prepare("UPDATE products SET hasInfiniteQuantity = 0, quantity = 10 WHERE _id = 'u'").run()
+
+  store.updateBill({ ...saved, billDate: "2026-12-25" })
+  assert.equal(stockOf("u"), 10, "changing something else takes nothing")
+  store.updateBill({ ...saved, items: [item({ productId: "u", quantity: 9 })] })
+  assert.equal(stockOf("u"), 8, "only the 2 added ones are taken")
+  store.cancelBill(saved._id)
+  assert.equal(stockOf("u"), 10)
+})
+
+test("a bill saved before stock was remembered still returns all of it", () => {
+  const [saved] = store.addBills([bill()])
+  db.prepare("UPDATE bills SET stockTaken = NULL").run()
+  store.updateBill({ ...saved, items: [item({ quantity: 1 })] })
+  assert.equal(stockOf("p1"), 9)
+  store.cancelBill(saved._id)
+  assert.equal(stockOf("p1"), 10)
+})
+
+test("making a bill smaller needs the same permission as cancelling it", () => {
+  const clerkStore = createBillStore(db, { canReduceBills: () => false })
+  const [saved] = clerkStore.addBills([bill()])
+  assert.throws(() => clerkStore.updateBill({ ...saved, items: [item({ quantity: 1 })] }), /only add/)
+  assert.throws(() => clerkStore.updateBill({ ...saved, items: [item({ rate: 1 })] }), /only add/)
+  assert.throws(() => clerkStore.updateBill({ ...saved, items: [item({ quantity: 1, rate: 500 })] }), /only add/)
+  clerkStore.updateBill({ ...saved, clientName: "Other", items: [item({ quantity: 3 })] })
+  assert.equal(store.getBill(saved._id).totalAmount, 300)
+  assert.equal(stockOf("p1"), 7)
+})
+
+test("numbers continue after bills are cleared, and an imported key never blocks new bills", () => {
+  store.addBills([bill(), bill()])
+  store.keepBillNumber()
+  importRecords(db, "bills", [{ _id: "4", billId: 1, billDate: "2026-01-01", items: [] }])
+  const saved = store.addBills([bill(), bill()])
+  assert.deepEqual(saved.map(({ billId }) => billId), [3, 4])
+  assert.equal(store.getBill(saved[1]._id).billId, 4)
+  assert.equal(store.getBill("4").billId, 1)
+})
+
+test("a wrong, empty or double file replaces nothing", () => {
+  addProduct("p2")
+  const clients = [{ _id: "c", clientName: "Client", clientNumber: "", clientAddress: "" }]
+  const bills = [{ _id: "1", billId: 1, clientName: "Client", items: [] }]
+  for (const [kind, file] of [
+    ["products", clients], ["products", []], ["products", { products: [] }], ["products", null], ["products", [null]],
+    ["clients", bills], ["bills", clients], ["salesmen", clients], ["products", [{ _id: "a", productName: "" }, { _id: "a", productName: "" }]],
+  ]) assert.throws(() => importRecords(db, kind, file), /Nothing was changed/)
+  assert.equal(db.prepare("SELECT COUNT(*) AS count FROM products").get().count, 2)
+  assert.throws(() => importAllData(db, { products: [], clients: [], bills: [], fieldOfficers: [], salesmen: [] }), /empty/)
+})
+
+test("purchase prices equal to the selling price are kept from new backups only", () => {
+  const product = { _id: "a", productName: "A", productPrice: 50, purchasePrice: 50 }
+  importRecords(db, "products", [product, { ...product, _id: "b", hasPurchasePrice: true }])
+  assert.deepEqual(db.prepare("SELECT purchasePrice AS price FROM products ORDER BY _id").all().map(({ price }) => price), [0, 50])
+})
+
+test("items with missing values are completed when a bill is read", () => {
+  importRecords(db, "bills", [{ _id: "1", billId: 1, items: [{ productName: "Old" }, null, { quantity: "2", rate: "10" }] }])
+  db.prepare("INSERT INTO bills(_id,billId,items) VALUES('2',2,'[{}]'),('3',3,'null'),('4',4,'{broken')").run()
+  assert.deepEqual(store.getBill("1").items.map(({ rate, total }) => [rate, total]), [[0, 0], [10, 20]])
+  assert.equal(store.getBill("2").items[0].rate, 0)
+  assert.deepEqual([store.getBill("3").items, store.getBill("4").items], [[], []])
+})
+
+test("the activity log says who did what to a bill", () => {
+  let username = "ali"
+  const activity = createActivityLog(db, () => username)
+  const logged = createBillStore(db, { recordActivity: activity.record })
+  const [saved] = logged.addBills([bill()])
+  username = "sara"
+  logged.updateBill({ ...saved, clientName: "Other", items: [item({ productName: "Syrup", quantity: 1 })] })
+  logged.cancelBill(saved._id)
+  assert.throws(() => logged.addBills([bill({ items: [item({ quantity: 99 })] })]))
+
+  assert.deepEqual(activity.listForBill(saved._id).map((entry) => `${entry.username}: ${entry.description}`), [
+    "ali: Created bill #1 for Client, total 200.00",
+    "sara: Edited bill #1: client Client to Other, total 200.00 to 100.00, Syrup 2 to 1",
+    "sara: Cancelled bill #1 for Other, total 100.00",
+  ])
+  const page = activity.list({ limit: 2 })
+  assert.deepEqual([page.data.length, page.total, page.hasMore], [2, 3, true])
+  activity.detachBills()
+  assert.equal(activity.listForBill(saved._id).length, 0)
+  assert.equal(activity.list().total, 3)
+})
+
+test("a backup is written before data is replaced, and only the newest are kept", async () => {
+  const folder = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "billing-test-")), "backups")
+  const backups = createSafetyBackups({ folder, readAllData: () => ({ products: [{ _id: "p1" }] }) })
+  for (let i = 0; i < 22; i += 1) {
+    assert.equal(backups.saveBefore("import", () => i), i)
+    await new Promise((resolve) => setTimeout(resolve, 2))
+  }
+  const files = fs.readdirSync(folder)
+  assert.equal(files.length, 20)
+  assert.throws(() => backups.saveBefore("import", () => { throw new Error("Refused") }), /Refused/)
+  assert.deepEqual(fs.readdirSync(folder), files, "a refused import does not push out an older backup")
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(folder, files[0]), "utf8")).products, [{ _id: "p1" }])
+  fs.rmSync(path.dirname(folder), { recursive: true })
 })
