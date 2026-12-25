@@ -9,6 +9,7 @@ const BASELINE = 0.82 // of the font size, below the top of the line
 const MIN_FONT_SIZE = 4
 const CELL_PADDING = 1.5
 const NOTE_COLOR = "#4d4d4d"
+const MIN_PAPER_LENGTH = 40 * POINTS_PER_MM // of continuous paper without an item table
 
 export const getFontKey = ({ family, bold, italic }) => `${family}${bold ? "-bold" : ""}${italic ? "-italic" : ""}`
 
@@ -24,6 +25,47 @@ export function fillText(text, fields) {
     return value
   })
   return found > 0 && filled === 0 ? null : result
+}
+
+const EMPTY = "\0"
+
+/**
+ * Puts a row's values into the text of a column. Lines without any value are left out, and so are
+ * the brackets and separators around an empty value: "{company} - {packSize}" can become "Acme".
+ */
+export function fillCellText(text, cells) {
+  let hasDash = false
+  const lines = text.split(/\r?\n/).flatMap((line) => {
+    let found = 0
+    let filled = 0
+    const result = line.replace(/\{(\w+)\}/g, (placeholder, key) => {
+      if (!Object.hasOwn(cells, key)) return placeholder
+      found += 1
+      const cell = cells[key]
+      const value = String((typeof cell === "object" ? cell?.text : cell) ?? "")
+      if (value === "-") hasDash = true
+      if (value === "" || value === "-") return EMPTY
+      filled += 1
+      return value
+    })
+    if (found > 0 && filled === 0) return []
+    return result
+      .replace(/[([]\s*\0\s*[)\]]/g, EMPTY)
+      .replace(/[\s\-–/|,;+·]*\0/g, (match, offset, all) => (offset === 0 || "([".includes(all[offset - 1]) ? EMPTY : ""))
+      .replace(/\0[\s\-–/|,;+·]*/g, "")
+  })
+  return lines.length === 0 && hasDash ? "-" : lines.join("\n")
+}
+
+/** What a column shows in a row, as { text, note }. The note is printed lighter, below the text. */
+function getCell(column, row) {
+  const cell = row.cells?.[column.key] ?? ""
+  if (row.type !== "item") return { text: String(cell) }
+  const standard = typeof cell === "object" ? [cell.text, cell.note].filter(Boolean).join("\n") : String(cell)
+  const text = typeof column.text === "string" ? fillCellText(column.text, row.cells) : standard
+  if (column.lightLines === false) return { text }
+  const [first, ...others] = text.split("\n")
+  return { text: first, note: others.join("\n") }
 }
 
 function wrapText(text, maxWidth, width) {
@@ -113,12 +155,11 @@ function prepareRow(row, table, columns, measure) {
     height = addText(row.text, { x: table.x + CELL_PADDING, w: (hasAmount ? table.w * 0.7 : table.w) - CELL_PADDING * 2, size, fontKey: getFontKey({ ...table, bold: true }), align: "left", offset: 0 })
   }
   for (const column of columns) {
-    const cell = row.cells?.[column.key]
-    if (cell === undefined || cell === null || cell === "") continue
-    const { text, note } = typeof cell === "object" ? cell : { text: cell }
+    const { text, note } = getCell(column, row)
+    if (!text && !note) continue
     const size = column.size || table.size
     const style = { x: column.x, w: column.w, size, align: column.align }
-    let cellHeight = addText(String(text), { ...style, fontKey: getFontKey({ ...table, bold: column.bold || !isItem }), offset: 0 })
+    let cellHeight = addText(text, { ...style, fontKey: getFontKey({ ...table, bold: column.bold || !isItem }), offset: 0 })
     if (note) cellHeight += addText(note, { ...style, fontKey: getFontKey({ ...table, bold: false }), color: NOTE_COLOR, offset: cellHeight })
     height = Math.max(height, cellHeight)
   }
@@ -243,12 +284,15 @@ const toPoints = (item, keys) => ({ ...item, ...Object.fromEntries(keys.map((key
 export function layoutDocument(design, data, measure) {
   const { continuous } = design.page
   const page = toPoints(design.page, ["width", "height", "margin"])
-  const table = toPoints(design.table, ["x", "y", "w", "h", "rowPadding"])
+  const placedTable = toPoints(design.table, ["x", "y", "w", "h", "rowPadding"])
+  // Without a table, its place stays as a line without height that things can still follow
+  const { hidden } = design.table
+  const table = hidden ? { ...placedTable, h: 0, columns: [], lines: "none", showHeader: false } : placedTable
   const elements = design.elements.map((element) => toPoints(element, ["x", "y", "w", "h"]))
   const tableBottom = table.y + table.h
 
-  const aboveTable = elements.filter((element) => !element.follow && element.y < table.y)
-  let belowTable = elements.filter((element) => !element.follow && element.y >= table.y)
+  const aboveTable = elements.filter((element) => !element.follow && (hidden || element.y < table.y))
+  let belowTable = elements.filter((element) => !element.follow && !hidden && element.y >= table.y)
   let following = elements.filter((element) => element.follow)
   if (continuous) {
     // The paper is as long as the bill, so everything below the table follows it
@@ -266,7 +310,7 @@ export function layoutDocument(design, data, measure) {
   const header = table.showHeader
     ? prepareRow({ type: "header", text: "", cells: Object.fromEntries(columns.map((column) => [column.key, column.label])) }, { ...table, size: table.headerSize }, columns.map((column) => ({ ...column, size: undefined })), measure)
     : null
-  const rows = data.rows.map((row) => prepareRow(row, table, columns, measure))
+  const rows = (hidden ? [] : data.rows).map((row) => prepareRow(row, table, columns, measure))
 
   const getRoom = (pageIndex, isLast) => {
     if (continuous) return Infinity
@@ -309,8 +353,9 @@ export function layoutDocument(design, data, measure) {
     const operations = [...drawAll(true), ...drawnTable.operations, ...drawAll(false)]
 
     const tableHeight = continuous ? drawnTable.bottom - tableTop : tableBottom - tableTop
-    boxes.push({ id: "table", x: table.x, y: tableTop, w: table.w, h: tableHeight })
-    const height = continuous ? Math.max(...boxes.map((box) => box.y + box.h)) + page.margin : page.height
+    if (!hidden) boxes.push({ id: "table", x: table.x, y: tableTop, w: table.w, h: tableHeight })
+    const usedHeight = Math.max(0, ...boxes.map((box) => box.y + box.h)) + page.margin
+    const height = !continuous ? page.height : hidden ? Math.max(MIN_PAPER_LENGTH, usedHeight) : usedHeight
     return { width: page.width, height, operations, boxes, tableEnd: drawnTable.bottom, rowCount: end - start }
   })
 }

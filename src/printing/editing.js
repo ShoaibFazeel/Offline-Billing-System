@@ -103,10 +103,26 @@ export const setFollow = (design, id, follow, shown) =>
     return { follow, y: round(follow ? Math.max(0, top - shown.tableEnd) : top) }
   })
 
+/** A page with nothing on it. The table's columns are kept for when the table is added again. */
+export function clearDesign(design) {
+  const { page, table } = design
+  const h = Math.max(MIN_TABLE_HEIGHT, page.height - page.margin - table.y)
+  return { ...design, elements: [], table: { ...table, hidden: true, x: page.margin, w: Math.max(MIN_TABLE_WIDTH, page.width - page.margin * 2), h: round(h) } }
+}
+
+/** @param top where the table starts, or undefined for where it was before */
+export function showTable(design, top) {
+  if (top === undefined) return updateTable(design, { hidden: false })
+  const { page, table } = design
+  const h = page.continuous ? table.h : Math.min(table.h, page.height - page.margin - top)
+  return updateTable(design, { hidden: false, y: round(Math.max(0, top)), h: round(Math.max(MIN_TABLE_HEIGHT, h)) })
+}
+
 /** Stretch or shrink everything sideways, so that it fills the page between its margins */
 export function fitToPage(design) {
   const { page, table, elements } = design
-  const items = [table, ...elements]
+  const items = [...(table.hidden ? [] : [table]), ...elements]
+  if (items.length === 0) return design
   const left = Math.min(...items.map((item) => item.x))
   const right = Math.max(...items.map((item) => item.x + item.w))
   const scale = (page.width - page.margin * 2) / Math.max(1, right - left)

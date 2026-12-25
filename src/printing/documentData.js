@@ -25,6 +25,8 @@ const getDiscountAmount = ({ quantity, rate, discount, extraDiscount }) => {
   const gross = quantity * rate
   return gross - gross * (1 - (discount || 0) / 100) * (1 - (extraDiscount || 0) / 100)
 }
+const getExtraDiscountAmount = ({ quantity, rate, discount, extraDiscount }) =>
+  quantity * rate * (1 - (discount || 0) / 100) * ((extraDiscount || 0) / 100)
 const getDiscountPercent = ({ discount, extraDiscount }) =>
   extraDiscount ? `${discount || 0}+${extraDiscount}%` : discount ? `${discount}%` : "-"
 
@@ -39,7 +41,9 @@ export function createInvoiceData({ bill, client, companyInfo, fieldOfficer, sal
     const company = oneLine(product.companyName)
     const packSize = oneLine(product.containerSize)
     const discountPercent = getDiscountPercent(item)
-    const discountAmount = String(Math.round(getDiscountAmount(item)) || "-")
+    const discount = Math.round(getDiscountAmount(item))
+    const extraDiscount = Math.round(getExtraDiscountAmount(item))
+    const discountAmount = String(discount || "-")
     const productName = oneLine(item.productName)
     return {
       type: "item",
@@ -57,10 +61,18 @@ export function createInvoiceData({ bill, client, companyInfo, fieldOfficer, sal
         discount: showDiscountAsAmount ? discountAmount : discountPercent,
         discountPercent,
         discountAmount,
+        // The two parts always add up to the whole discount
+        regularDiscountPercent: item.discount ? `${item.discount}%` : "-",
+        regularDiscountAmount: String(discount - extraDiscount || "-"),
+        extraDiscountPercent: item.extraDiscount ? `${item.extraDiscount}%` : "-",
+        extraDiscountAmount: String(extraDiscount || "-"),
         total: item.isBonus ? "Free" : wholeAmount(item.total),
       },
     }
   })
+
+  const totalDiscount = Math.round(sum(paidItems, getDiscountAmount))
+  const totalExtraDiscount = Math.round(sum(paidItems, getExtraDiscountAmount))
 
   // The client, officer and salesman may have been deleted since the bill was made
   return {
@@ -79,7 +91,9 @@ export function createInvoiceData({ bill, client, companyInfo, fieldOfficer, sal
       salesmanName: oneLine(salesman?.name) || "N/A",
       salesmanPhone: oneLine(salesman?.phoneNumber),
       grossAmount: sum(paidItems, (item) => item.quantity * item.rate).toFixed(2),
-      discountAmount: Math.round(sum(paidItems, getDiscountAmount)),
+      discountAmount: totalDiscount,
+      regularDiscountAmount: totalDiscount - totalExtraDiscount,
+      extraDiscountAmount: totalExtraDiscount,
       totalAmount: wholeAmount(bill.totalAmount),
       itemCount: rows.length,
       totalQuantity: sum(bill.items, (item) => Number(item.quantity) || 0),
@@ -139,6 +153,9 @@ export function createSalesReportData({ sales, details, companyInfo, dateFilter 
         quantity: sale.quantity,
         rate: sale.rate,
         discount: sale.extraDiscount ? `${sale.discount}+${sale.extraDiscount}%` : `${sale.discount || 0}%`,
+        regularDiscount: `${sale.discount || 0}%`,
+        extraDiscount: `${sale.extraDiscount || 0}%`,
+        bonus: sale.isBonus ? sale.quantity : "-",
         amount: sale.isBonus ? "Free" : wholeAmount(getAmount(sale)),
       },
     })),
@@ -154,15 +171,20 @@ const SAMPLE_PRODUCTS = [
   ["Pain Relief Gel", "Acme Pharma", "50g", 95],
 ]
 
-export function createSampleData(documentType, companyInfo, itemCount) {
-  const items = Array.from({ length: itemCount }, (_, index) => {
+/** bonusCount: free items, which come on top of itemCount. As on a real bill, each follows a paid item. */
+export function createSampleData(documentType, companyInfo, itemCount, bonusCount = 0) {
+  const createItem = (index, isBonus) => {
     const [productName, companyName, containerSize, rate] = SAMPLE_PRODUCTS[index % SAMPLE_PRODUCTS.length]
-    const isBonus = index % 6 === 5
     const quantity = isBonus ? 1 : (index % 5) + 1
-    const discount = index % 3 === 0 ? 10 : 0
-    const total = isBonus ? 0 : quantity * rate * (1 - discount / 100)
-    return { productId: `sample-${index}`, productName, companyName, containerSize, batchNumber: `B-${100 + index}`, codeNumber: `C-${200 + index}`, rate, quantity, discount, extraDiscount: 0, total, isBonus }
-  })
+    const discount = !isBonus && index % 3 === 0 ? 10 : 0
+    const extraDiscount = !isBonus && index % 2 === 0 ? 5 : 0
+    const total = isBonus ? 0 : quantity * rate * (1 - discount / 100) * (1 - extraDiscount / 100)
+    return { productId: `sample-${index}`, productName, companyName, containerSize, batchNumber: `B-${100 + index}`, codeNumber: `C-${200 + index}`, rate, quantity, discount, extraDiscount, total, isBonus }
+  }
+  const items = Array.from({ length: Math.max(itemCount, bonusCount) }, (_, index) => [
+    ...(index < itemCount ? [createItem(index, false)] : []),
+    ...(index < bonusCount ? [createItem(index, true)] : []),
+  ]).flat()
   const today = configService.getTodayIsoDate()
   const client = { clientName: "Sample Client Store", clientAddress: "Main Bazaar, Lahore", clientNumber: "0300-0000000", ntnNumber: "1234567-8", isFiler: true }
 

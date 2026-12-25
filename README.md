@@ -38,7 +38,8 @@ Tech Admin can change how each PDF looks under **Settings > Bill Design**: the b
 - **Page**: any width and length. Thermal paper can also be continuous, so that the page is as long as the bill.
 - **Things on the page**: texts, values such as the client name, lines, boxes and a logo. Drag them, move them with the arrow keys, and resize them with the mouse or by typing a size.
 - **Where they show**: on the first page only, on every page, or on the last page only.
-- **Item table**: choose the columns, their order, width and heading, and how many rows a page may have at most.
+- **Item table**: choose the columns, their order, width and heading, and how many rows a page may have at most. A column can also show several values, such as the product name with its company and pack size below it.
+- **Empty page**: start without the template and add only what you need, including the item table.
 
 When the totals don't fit under the last item, that item moves to the next page with them, so a page never has only totals.
 

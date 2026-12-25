@@ -28,7 +28,16 @@ const saleColumns = {
   quantity: column("Qty", 11, "right"),
   rate: column("Rate", 13, "right"),
   discount: column("Disc %", 13, "right"),
+  regularDiscount: column("Disc %", 13, "right"),
+  extraDiscount: column("Extra %", 13, "right"),
+  bonus: column("Bns", 9, "right"),
   amount: column("Amount", 18, "right"),
+}
+const saleColumnNames = {
+  discount: "Discount with extra discount",
+  regularDiscount: "Discount without extra discount",
+  extraDiscount: "Extra discount",
+  bonus: "Bonus quantity (also counted in Qty)",
 }
 
 export const DOCUMENT_TYPES = {
@@ -49,6 +58,8 @@ export const DOCUMENT_TYPES = {
       salesmanPhone: "Salesman phone",
       grossAmount: "Gross amount",
       discountAmount: "Total discount",
+      regularDiscountAmount: "Discount without extra",
+      extraDiscountAmount: "Extra discount",
       totalAmount: "Total amount",
       itemCount: "Number of items",
       totalQuantity: "Total quantity",
@@ -68,6 +79,10 @@ export const DOCUMENT_TYPES = {
       discount: column("Disc", 14, "right"),
       discountPercent: column("Disc %", 14, "right"),
       discountAmount: column("Disc Amt", 14, "right"),
+      regularDiscountPercent: column("Disc %", 14, "right"),
+      regularDiscountAmount: column("Disc Amt", 14, "right"),
+      extraDiscountPercent: column("Extra %", 14, "right"),
+      extraDiscountAmount: column("Extra Amt", 14, "right"),
       total: column("Net Total", 17, "right"),
     },
     columnNames: {
@@ -81,9 +96,13 @@ export const DOCUMENT_TYPES = {
       quantity: "Quantity",
       bonus: "Bonus quantity",
       rate: "Rate",
-      discount: "Discount (as chosen on the bill)",
-      discountPercent: "Discount in %",
-      discountAmount: "Discount amount",
+      discount: "Discount with extra (% or amount, as chosen on the bill)",
+      discountPercent: "Discount with extra, in %",
+      discountAmount: "Discount with extra, amount",
+      regularDiscountPercent: "Discount without extra, in %",
+      regularDiscountAmount: "Discount without extra, amount",
+      extraDiscountPercent: "Extra discount in %",
+      extraDiscountAmount: "Extra discount amount",
       total: "Net total",
     },
   },
@@ -101,7 +120,9 @@ export const DOCUMENT_TYPES = {
   itemReport: {
     label: "Item Report",
     fields: { ...COMPANY_FIELDS, ...REPORT_FIELDS, productName: "Product", productCompany: "Product company", packing: "Pack size", ...TOTAL_FIELDS, ...PRINT_FIELDS },
+    columnNames: saleColumnNames,
     columns: {
+      ...saleColumns,
       invoiceNo: column("Invoice No.", 18),
       date: column("Date", 19),
       party: column("Party Name", 46),
@@ -114,13 +135,25 @@ export const DOCUMENT_TYPES = {
     label: "Item Company Report",
     fields: { ...COMPANY_FIELDS, ...REPORT_FIELDS, itemName: "Item", itemCompany: "Item company", ...TOTAL_FIELDS, ...PRINT_FIELDS },
     columns: saleColumns,
+    columnNames: saleColumnNames,
   },
   companyReport: {
     label: "Company Item Report",
     fields: { ...COMPANY_FIELDS, ...REPORT_FIELDS, itemName: "Item", itemCompany: "Item company", ...TOTAL_FIELDS, ...PRINT_FIELDS },
     columns: { ...saleColumns, productName: column("Product", 36) },
+    columnNames: saleColumnNames,
   },
 }
 
 export const getColumnName = (documentType, key) =>
   DOCUMENT_TYPES[documentType].columnNames?.[key] || DOCUMENT_TYPES[documentType].columns[key].label
+
+/** Columns made in the design screen: only their text says what they show */
+export const isCustomColumn = (key) => /^custom-[\w-]{1,60}$/.test(key)
+
+/** What a column shows, written as the text that gives the same result */
+export const getColumnText = ({ key, text }) => text ?? (key === "product" ? "{productName}\n{company} - {packSize}" : isCustomColumn(key) ? "" : `{${key}}`)
+
+/** The values that the text of a column can contain, as [key, name] pairs */
+export const getColumnValues = (documentType) =>
+  Object.keys(DOCUMENT_TYPES[documentType].columns).filter((key) => key !== "product").map((key) => [key, getColumnName(documentType, key)])

@@ -5,7 +5,7 @@ import { createDefaultDesign } from "../../printing/defaultDesigns"
 import { checkDesign } from "../../printing/designs"
 import { createSampleData } from "../../printing/documentData"
 import { DOCUMENT_TYPES } from "../../printing/documentTypes"
-import { TABLE_ID, moveItems, resizeItem } from "../../printing/editing"
+import { TABLE_ID, clearDesign, moveItems, resizeItem, showTable, updateTable } from "../../printing/editing"
 import { layoutDocument } from "../../printing/layout"
 import { loadTextMeasure, openPdf, renderPdf } from "../../printing/pdf"
 import { primaryButtonClass } from "../FormFields"
@@ -45,9 +45,10 @@ const chooseImage = () =>
 function DesignEditor({ documentType, printer, savedDesign, companyInfo, onSave, onClose }) {
   const { design, change, undo, redo, canUndo, canRedo } = useDesignHistory(savedDesign)
   const [lastSaved, setLastSaved] = useState(savedDesign)
-  const [selectedIds, setSelectedIds] = useState([])
+  const [pickedIds, setSelectedIds] = useState([])
   const [panel, setPanel] = useState("add")
   const [itemCount, setItemCount] = useState(3)
+  const [bonusCount, setBonusCount] = useState(1)
   const [isSnapping, setIsSnapping] = useState(true)
   const [scale, setScale] = useState(4) // pixels per mm
   const [measure, setMeasure] = useState(null)
@@ -74,10 +75,14 @@ function DesignEditor({ documentType, printer, savedDesign, companyInfo, onSave,
     if (addedId) canvasArea.current.querySelector(`[data-design-id="${addedId}"]`)?.scrollIntoView({ block: "nearest", inline: "nearest" })
   }, [addedId])
 
-  const sampleData = useMemo(() => createSampleData(documentType, companyInfo, itemCount), [documentType, companyInfo, itemCount])
+  const hasTable = !design.table.hidden
+  const hasBonus = Object.hasOwn(DOCUMENT_TYPES[documentType].columns, "bonus")
+  const sampleData = useMemo(() => createSampleData(documentType, companyInfo, itemCount, hasBonus ? bonusCount : 0), [documentType, companyInfo, itemCount, bonusCount, hasBonus])
   const pages = useMemo(() => (measure ? layoutDocument(design, sampleData, measure) : null), [design, sampleData, measure])
 
   const isChanged = design !== lastSaved
+  // Undo can remove what was selected
+  const selectedIds = pickedIds.filter((id) => (id === TABLE_ID ? hasTable : design.elements.some((element) => element.id === id)))
   const selectedElement = selectedIds.length === 1 ? design.elements.find((element) => element.id === selectedIds[0]) : null
   /** The positions on a page that shows the selected thing */
   const getShown = () => {
@@ -92,6 +97,11 @@ function DesignEditor({ documentType, printer, savedDesign, companyInfo, onSave,
   }
 
   const addElement = (item, position) => {
+    if (item.type === "table") {
+      change((current) => showTable(current, position?.y))
+      select([TABLE_ID])
+      return
+    }
     const following = design.elements.filter((element) => element.follow)
     const { page } = design
     const id = createId()
@@ -125,9 +135,11 @@ function DesignEditor({ documentType, printer, savedDesign, companyInfo, onSave,
   }
 
   const deleteSelected = () => {
-    const ids = selectedIds.filter((id) => id !== TABLE_ID)
-    if (ids.length === 0) return
-    change((current) => ({ ...current, elements: current.elements.filter((element) => !ids.includes(element.id)) }))
+    if (selectedIds.length === 0) return
+    change((current) => {
+      const rest = { ...current, elements: current.elements.filter((element) => !selectedIds.includes(element.id)) }
+      return selectedIds.includes(TABLE_ID) ? updateTable(rest, { hidden: true }) : rest
+    })
     setSelectedIds([])
   }
 
@@ -152,6 +164,12 @@ function DesignEditor({ documentType, printer, savedDesign, companyInfo, onSave,
     change(() => createDefaultDesign(documentType, printer))
     setSelectedIds([])
     toast.success("Default template loaded. Save to use it, or undo.")
+  }
+
+  const startEmpty = () => {
+    change(clearDesign)
+    setSelectedIds([])
+    setPanel("add")
   }
 
   const openTestPdf = () => openPdf(() => renderPdf(design, sampleData))
@@ -196,7 +214,7 @@ function DesignEditor({ documentType, printer, savedDesign, companyInfo, onSave,
     return <ElementPanel key={selectedElement.id} documentType={documentType} design={design} element={selectedElement} shown={getShown()} onChange={change} />
   }
 
-  const canDelete = selectedIds.some((id) => id !== TABLE_ID)
+  const canCopy = selectedIds.some((id) => id !== TABLE_ID)
   const panels = [["add", "Add"], ["edit", "Selected"], ["page", "Page"]]
 
   return createPortal(
@@ -209,6 +227,7 @@ function DesignEditor({ documentType, printer, savedDesign, companyInfo, onSave,
         <button type="button" className={panelButtonClass} disabled={!canUndo} onClick={undo}>Undo</button>
         <button type="button" className={panelButtonClass} disabled={!canRedo} onClick={redo}>Redo</button>
         <button type="button" className={panelButtonClass} onClick={resetToDefault}>Default template</button>
+          <button type="button" className={panelButtonClass} onClick={startEmpty}>Empty page</button>
         <div className="ml-auto flex items-center gap-2">
           {isChanged && <span className="text-xs font-medium text-amber-700">Not saved</span>}
           <button type="button" className={panelButtonClass} disabled={!pages} onClick={openTestPdf}>Open test PDF</button>
@@ -220,12 +239,14 @@ function DesignEditor({ documentType, printer, savedDesign, companyInfo, onSave,
         <main className="flex-1 min-w-0 flex flex-col">
           <div className="flex flex-wrap items-end gap-4 px-4 py-2 bg-slate-100 border-b border-slate-300">
             <div className="w-36"><NumberField label="Items in the example" value={itemCount} min={1} max={200} step={1} onChange={(count) => setItemCount(Math.round(count))} /></div>
+            {hasBonus && <div className="w-36"><NumberField label="Bonus items" value={bonusCount} max={200} step={1} onChange={(count) => setBonusCount(Math.round(count))} /></div>}
             <div className="flex items-center gap-1">
               <button type="button" className={panelButtonClass} aria-label="Zoom out" onClick={() => setScale((current) => Math.max(1, current / 1.2))}>−</button>
               <button type="button" className={panelButtonClass} onClick={fitWidth}>Fit</button>
               <button type="button" className={panelButtonClass} aria-label="Zoom in" onClick={() => setScale((current) => Math.min(12, current * 1.2))}>+</button>
             </div>
             <div className="pb-1.5"><CheckField label="Snap in line" checked={isSnapping} onChange={setIsSnapping} /></div>
+            {!hasTable && <p className="pb-1.5 text-xs font-medium text-amber-700">There is no item table, so no items are printed. Add one under Add.</p>}
             {isOutside && <p className="pb-1.5 text-xs font-medium text-amber-700">Something is outside the page. "Fit to page width" is under Page.</p>}
           </div>
           <div ref={canvasArea} className="flex-1 overflow-auto p-6" onPointerDown={(event) => event.button === 0 && setSelectedIds([])}>
@@ -248,15 +269,15 @@ function DesignEditor({ documentType, printer, savedDesign, companyInfo, onSave,
           <div className="flex-1 overflow-y-auto p-4">
             {panel === "add" && (
               <>
-                <AddPanel documentType={documentType} onAdd={(item) => addElement(item)} onAddImage={handleAddImage} />
-                <button type="button" className={`${panelButtonClass} w-full mt-5`} onClick={() => select([TABLE_ID])}>Change the item table</button>
+                <AddPanel documentType={documentType} hasTable={hasTable} onAdd={(item) => addElement(item)} onAddImage={handleAddImage} />
+                {hasTable && <button type="button" className={`${panelButtonClass} w-full mt-5`} onClick={() => select([TABLE_ID])}>Change the item table</button>}
               </>
             )}
             {panel === "edit" && (
               <>
-                {canDelete && (
+                {selectedIds.length > 0 && (
                   <div className="flex gap-2 mb-5">
-                    <button type="button" className={panelButtonClass} onClick={duplicateSelected}>Copy</button>
+                    {canCopy && <button type="button" className={panelButtonClass} onClick={duplicateSelected}>Copy</button>}
                     <button type="button" className={`${panelButtonClass} text-red-600`} onClick={deleteSelected}>Delete</button>
                   </div>
                 )}

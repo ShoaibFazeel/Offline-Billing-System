@@ -141,3 +141,70 @@ test("changing a column width leaves the table width alone", () => {
   assert.ok(changed.table.columns[1].width < design.table.columns[1].width)
   assert.ok(editing.resizeColumn(design, 1, -5000).table.columns[1].width > 0)
 })
+
+test("a column can show several values, without the separators of empty ones", () => {
+  const fill = (text, cells) => layout.fillCellText(text, { a: "Acme", b: "", c: "30s", bonus: "-", ...cells })
+  assert.equal(fill("{a} - {c}"), "Acme - 30s")
+  assert.equal(fill("{a} - {b}"), "Acme")
+  assert.equal(fill("{b} - {c}"), "30s")
+  assert.equal(fill("{a} - {b} - {c}"), "Acme - 30s")
+  assert.equal(fill("{a} ({b})"), "Acme")
+  assert.equal(fill("({b} - {c})"), "(30s)")
+  assert.equal(fill("{a}\nBatch: {b}\nPack: {c}"), "Acme\nPack: 30s")
+  assert.equal(fill("{c} + {bonus}"), "30s")
+  assert.equal(fill("{bonus}"), "-")
+  assert.equal(fill("{b}"), "")
+  assert.equal(fill("{unknown}"), "{unknown}")
+})
+
+test("own columns are printed and kept in a saved design", () => {
+  const add = (design) => designs.checkDesign("invoice", {
+    ...design,
+    table: { ...design.table, columns: [{ key: "custom-1", label: "Details", text: "{productName}\n{company} / {batchNumber}", width: 60 }, { key: "custom-1", label: "Twice" }, { key: "nonsense" }] },
+  })
+  const design = add(defaults.createDefaultDesign("invoice", "normal"))
+  assert.deepEqual(design.table.columns.map(({ key }) => key), ["custom-1"])
+  const texts = textsOf(layOut("invoice", "normal", 1, add)[0])
+  for (const text of ["Details", "Cough Syrup", "Acme Pharma / B-100"]) assert.ok(texts.includes(text), text)
+})
+
+test("the text shown for a standard column prints the same as the column itself", () => {
+  const withTexts = (design) => ({ ...design, table: { ...design.table, columns: design.table.columns.map((column) => ({ ...column, text: types.getColumnText(column) })) } })
+  assert.deepEqual(layOut("invoice", "normal", 6, withTexts), layOut("invoice", "normal", 6))
+})
+
+test("discount and extra discount can be shown apart and add up", () => {
+  const item = { productId: "p", productName: "Syrup", quantity: 10, rate: 100, discount: 10, extraDiscount: 5, total: 855 }
+  const { rows, fields } = data.createInvoiceData({ bill: { billId: 1, billDate: "2026-12-24", items: [item], totalAmount: 855 } })
+  const { cells } = rows[0]
+  assert.deepEqual([cells.regularDiscountPercent, cells.extraDiscountPercent, cells.discountPercent], ["10%", "5%", "10+5%"])
+  assert.deepEqual([cells.regularDiscountAmount, cells.extraDiscountAmount, cells.discountAmount], ["100", "45", "145"])
+  assert.deepEqual([fields.regularDiscountAmount, fields.extraDiscountAmount, fields.discountAmount], [100, 45, 145])
+})
+
+test("example bonus items come on top of the paid ones", () => {
+  const { rows } = data.createSampleData("invoice", {}, 3, 2)
+  assert.deepEqual(rows.map(({ cells }) => cells.total === "Free"), [false, true, false, true, false])
+  assert.equal(rows[1].cells.bonus, 1)
+})
+
+test("every column that can be chosen has a value in the data", () => {
+  for (const [documentType, { columns }] of Object.entries(types.DOCUMENT_TYPES)) {
+    const row = data.createSampleData(documentType, {}, 1).rows.find(({ type }) => type === "item")
+    for (const key of Object.keys(columns)) assert.ok(Object.hasOwn(row.cells, key), `${documentType}: ${key}`)
+  }
+})
+
+test("a page can start empty and get a table afterwards", () => {
+  for (const printer of ["normal", "thermal"]) {
+    const empty = layOut("invoice", printer, 40, editing.clearDesign)
+    assert.equal(empty.length, 1)
+    assert.deepEqual([empty[0].operations, empty[0].boxes], [[], []])
+    assert.ok(empty[0].height > 0)
+
+    const [page] = layOut("invoice", printer, 2, (design) => editing.showTable(editing.clearDesign(design), 30))
+    const table = page.boxes.find(({ id }) => id === "table")
+    assert.equal(page.rowCount, 2)
+    assert.ok(Math.abs(table.y - 30 * layout.POINTS_PER_MM) < 0.1 && table.y + table.h <= page.height)
+  }
+})

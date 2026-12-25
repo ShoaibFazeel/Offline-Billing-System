@@ -1,4 +1,4 @@
-import { DOCUMENT_TYPES } from "./documentTypes.js"
+import { DOCUMENT_TYPES, isCustomColumn } from "./documentTypes.js"
 import { createDefaultDesign } from "./defaultDesigns.js"
 
 export const PAGE_SIZES = [
@@ -54,15 +54,18 @@ export function checkDesign(documentType, design) {
       margin: number(page.margin, 0, 100, 5),
     },
     table: {
+      hidden: table.hidden === true,
       x: number(table.x, -500, 1000, 5),
       y: number(table.y, 0, 2000, 40),
       w: number(table.w, 10, 1000, 100),
       h: number(table.h, 10, 2000, 100),
       columns: table.columns
-        .filter((column) => Object.hasOwn(knownColumns, column?.key))
+        .filter((column, index, all) => (Object.hasOwn(knownColumns, column?.key) || isCustomColumn(column?.key)) && all.findIndex((other) => other?.key === column.key) === index)
         .map((column) => ({
           key: column.key,
-          label: text(column.label, knownColumns[column.key].label),
+          label: text(column.label, knownColumns[column.key]?.label),
+          text: typeof column.text === "string" ? text(column.text) : null, // null: what this column normally shows
+          lightLines: column.lightLines !== false,
           width: number(column.width, 1, 1000, 20),
           align: oneOf(column.align, ["left", "center", "right"]),
           bold: column.bold === true,

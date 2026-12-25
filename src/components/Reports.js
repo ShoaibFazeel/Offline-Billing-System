@@ -392,7 +392,11 @@ function Reports() {
             billDate: bill.billDate,
             clientName: bill.clientName || client?.clientName || "Unknown",
             clientAddress: clientAddress || "Unknown",
+            clientPhone: client?.clientNumber || client?.phoneNumber || "N/A",
             quantity: item.quantity || 0,
+            rate: Number(item.rate) || 0,
+            discount: Number(item.discount) || 0,
+            extraDiscount: Number(item.extraDiscount) || 0,
             amount: item.isBonus ? 0 : item.total || 0,
             isBonus: item.isBonus || false,
           })

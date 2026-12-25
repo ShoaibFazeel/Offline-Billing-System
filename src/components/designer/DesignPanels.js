@@ -1,4 +1,5 @@
-import { DOCUMENT_TYPES, getColumnName } from "../../printing/documentTypes"
+import { useState } from "react"
+import { DOCUMENT_TYPES, getColumnName, getColumnText, getColumnValues, isCustomColumn } from "../../printing/documentTypes"
 import { PAGE_SIZES, PAPER_WIDTHS } from "../../printing/designs"
 import { TABLE_ID, fitToPage, setFollow, setItemSize, updateElements, updateTable } from "../../printing/editing"
 import { CheckField, ColorField, NumberField, Section, SelectField, TextArea, TextInput, panelButtonClass } from "./PanelFields"
@@ -8,7 +9,7 @@ const ALIGNMENTS = [["left", "Left"], ["center", "Center"], ["right", "Right"]]
 const PAGES = [["every", "Every page"], ["first", "First page only"], ["last", "Last page only"]]
 const PLACES = [["fixed", "At a fixed place on the page"], ["follow", "Right after the item table"]]
 const LINES = [["header", "Heading lines"], ["rows", "Line between rows"], ["grid", "Full grid"], ["none", "No lines"]]
-const TOTAL_FIELDS = ["grossAmount", "discountAmount", "totalAmount", "itemCount", "totalQuantity", "recordCount"]
+const TOTAL_FIELDS = ["grossAmount", "discountAmount", "regularDiscountAmount", "extraDiscountAmount", "totalAmount", "itemCount", "totalQuantity", "recordCount"]
 const WITHOUT_LABEL = ["companyName", "companyAddress"]
 
 const createTextItem = (documentType, key) => ({
@@ -19,12 +20,13 @@ const createTextItem = (documentType, key) => ({
   ...(TOTAL_FIELDS.includes(key) ? { pages: "last", follow: true } : {}),
 })
 
-export function AddPanel({ documentType, onAdd, onAddImage }) {
+export function AddPanel({ documentType, hasTable, onAdd, onAddImage }) {
   const { fields } = DOCUMENT_TYPES[documentType]
   const shapes = [
     ["Text", { type: "text", text: "Your text", w: 50, h: 5 }],
     ["Line", { type: "line", w: 60, h: 0 }],
     ["Box", { type: "box", w: 60, h: 20 }],
+    ...(hasTable ? [] : [["Item table", { type: "table" }]]),
   ]
   const renderItem = (label, item) => (
     <button
@@ -163,17 +165,35 @@ export function TablePanel({ documentType, design, onChange }) {
       next.splice(index + offset, 0, column)
       return next
     })
+  const [newKey, setNewKey] = useState(null)
+  const values = getColumnValues(documentType)
+  const addOwnColumn = () => {
+    const key = `custom-${Date.now()}`
+    changeColumns((columns) => [...columns, { key, label: "New column", text: "", lightLines: true, width: 25, align: "left", bold: false, size: 0 }])
+    setNewKey(key)
+  }
   const unused = Object.keys(knownColumns).filter((key) => !table.columns.some((column) => column.key === key))
 
   return (
     <>
       <Section title={`Columns (${table.columns.length})`}>
         {table.columns.map((column, index) => {
-          const name = getColumnName(documentType, column.key)
+          const name = isCustomColumn(column.key) ? column.label || "Column without heading" : getColumnName(documentType, column.key)
+          const content = getColumnText(column)
           return (
-            <details key={column.key} className="border border-slate-200 rounded-lg bg-white">
+            <details key={column.key} open={column.key === newKey || undefined} className="border border-slate-200 rounded-lg bg-white">
               <summary className="px-3 py-2 text-sm font-medium text-slate-800 cursor-pointer">{name}</summary>
               <div className="px-3 pb-3 space-y-2">
+                <TextArea label="Shows" hint="Mix values and your own text. Press Enter for a new line in the same cell." value={content} onChange={setColumn(column.key, "text")} />
+                <SelectField
+                  label="Insert a value"
+                  value=""
+                  onChange={(key) => key && setColumn(column.key, "text")(`${content}${content && !/\s$/.test(content) ? " " : ""}{${key}}`)}
+                  options={[["", "Choose..."], ...values]}
+                />
+                {content.includes("\n") && (
+                  <CheckField label="Lighter text after the first line" checked={column.lightLines !== false} onChange={setColumn(column.key, "lightLines")} />
+                )}
                 <div className="grid grid-cols-2 gap-2">
                   <TextInput label="Heading" value={column.label} onChange={setColumn(column.key, "label")} />
                   <SelectField label="Alignment" value={column.align} onChange={setColumn(column.key, "align")} options={ALIGNMENTS} />
@@ -190,9 +210,10 @@ export function TablePanel({ documentType, design, onChange }) {
             </details>
           )
         })}
+        <button type="button" className={`${panelButtonClass} w-full`} onClick={addOwnColumn}>New column with your own values</button>
         {unused.length > 0 && (
           <SelectField
-            label="Add a column"
+            label="Add a ready-made column"
             value=""
             onChange={(key) => key && changeColumns((columns) => [...columns, { key, bold: false, size: 0, ...knownColumns[key] }])}
             options={[["", "Choose..."], ...unused.map((key) => [key, getColumnName(documentType, key)])]}
