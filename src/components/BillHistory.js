@@ -8,6 +8,7 @@ import { formatMoney } from "../services/money"
 import storageService from "../services/StorageService"
 import { CancelledBadge, HeaderFigure, HeaderFigures } from "./BillParts"
 import CancelInvoiceButton from "./CancelInvoiceButton"
+import DateInput from "./DateInput"
 import HiddenAmount from "./HiddenAmount"
 import Icon from "./Icon"
 import { CardHeader, EmptyState, LoadError, LoadMoreButton, PageHeader, PageLayout, Spinner, TableHead, TableTitle } from "./PageParts"
@@ -89,7 +90,7 @@ function DateFilter({ label, name, value, onChange }) {
   return (
     <div>
       <label className="field-label" htmlFor={`${name}-date`}>{label}</label>
-      <input id={`${name}-date`} type="date" name={name} className="field" value={value} onChange={(event) => onChange(event.target.value)} />
+      <DateInput id={`${name}-date`} name={name} value={value} onChange={onChange} canClear />
     </div>
   )
 }

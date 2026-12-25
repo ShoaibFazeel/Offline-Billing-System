@@ -19,6 +19,7 @@ import BillItemModal from "./BillItemModal"
 import BillItemsTable from "./BillItemsTable"
 import { BillItemsCard, CancelledBadge, ChosenCard, FilerBadge, HeaderFigure, HeaderFigures, PersonField } from "./BillParts"
 import CancelInvoiceButton from "./CancelInvoiceButton"
+import DateInput from "./DateInput"
 import Icon from "./Icon"
 import { CardHeader, EmptyState, PageLayout, Spinner } from "./PageParts"
 import { ClientPicker } from "./SearchPicker"
@@ -357,12 +358,7 @@ function DetailsForm({ bill, fieldOfficers, salesmen, onChange }) {
   return (
     <DetailsLayout
       date={
-        <input
-          type="date"
-          value={configService.formatIsoDate(bill.billDate)}
-          onChange={(event) => onChange({ billDate: event.target.value })}
-          className="field"
-        />
+        <DateInput value={configService.formatIsoDate(bill.billDate)} onChange={(billDate) => onChange({ billDate })} />
       }
       fieldOfficer={
         <PersonField

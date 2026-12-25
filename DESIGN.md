@@ -103,6 +103,7 @@ The classes are in `src/index.css`, the React parts in `src/components/PageParts
 - **Questions**: `askToConfirm` from `src/services/confirm.js`, which shows `ConfirmDialog` and resolves to true or false.
 - **Buttons**: `.pill-dark` for the main action, `.pill-light` for others, `.pill-danger` to confirm deleting. In rows and small places `.chip`, `.chip-red`, `.chip-dark` and `.chip-danger`. `.icon-button` for icons alone, with a title. `.text-link` for links in text.
 - **Fields**: `.field` with `.field-label` above it.
+- **Dates**: `DateInput`, a field with our own calendar. Never a plain `type="date"` field.
 - **Badges**: `.badge`, `.badge-teal`, `.badge-amber`, `.badge-red`. Shortcuts are `.key`.
 - **Tables**: `.data-table` inside `.table-scroll`, with `TableHead`. The table reaches 12px outside the text of its card, so that a hovered row is a rounded box with space around its content and its buttons.
 - **Stripes** (`.stripes`): today's bar in the chart.

@@ -43,6 +43,38 @@ test("a new bill has today's date", async () => {
   assert.equal(await page.locator("input[type=date]").first().inputValue(), today)
 })
 
+test("a date is chosen from the calendar, with the mouse or the keyboard", async () => {
+  const field = page.locator("#billDate")
+  const calendar = page.getByRole("dialog", { name: "Choose a date" })
+  await field.fill("2026-01-31")
+  await app.button("Open calendar").click()
+  await calendar.getByRole("button", { name: "Next month" }).click()
+  await calendar.getByText("February 2026").waitFor()
+  await calendar.getByRole("button", { name: "14 February 2026" }).click()
+  assert.equal(await field.inputValue(), "2026-02-14")
+  assert.equal(await calendar.count(), 0)
+
+  await app.button("Open calendar").click()
+  await eventually(async () => assert.equal(await page.evaluate(() => document.activeElement.getAttribute("aria-label")), "14 February 2026"))
+  await page.keyboard.press("ArrowDown")
+  await eventually(async () => assert.equal(await page.evaluate(() => document.activeElement.getAttribute("aria-label")), "21 February 2026"))
+  await page.keyboard.press("Enter")
+  assert.equal(await field.inputValue(), "2026-02-21")
+
+  await app.button("Open calendar").click()
+  await calendar.getByText("February 2026").click()
+  await calendar.getByRole("button", { name: "Next year" }).click()
+  await calendar.getByRole("button", { name: "May" }).click()
+  await calendar.getByText("May 2027").waitFor()
+  await page.keyboard.press("Escape")
+  assert.equal(await calendar.count(), 0)
+  assert.equal(await field.inputValue(), "2026-02-21", "Escape changes nothing")
+
+  await app.button("Open calendar").click()
+  await calendar.getByRole("button", { name: "Today" }).click()
+  assert.equal(await field.inputValue(), await page.evaluate(() => new Date().toLocaleDateString("en-CA")))
+})
+
 test("a bill without a client or products is refused", async () => {
   await page.keyboard.press("Control+s")
   await page.locator("[role=status]").first().waitFor()

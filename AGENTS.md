@@ -107,7 +107,7 @@ npm run dev -- --user-data-dir=C:\temp\billing-test
 - Backend files end in `.cjs` and use `require`. Files in `src/` use `import`.
 - Simple, readable code with clear names. Short comments that explain why, not what.
 - Colors by name (`bg-surface`, `text-ink`, `bg-main`), never fixed ones, so that both themes work. Ask questions with `askToConfirm`, never `window.confirm`.
-- Reuse what is there first: `PageParts`, `RecordPage`, `Icon`, `ConfirmDialog`, `FormFields`, `SearchPicker`, `HiddenAmount`, `useLazyData`, `useRunOnce` and `useUnsavedChanges`.
+- Reuse what is there first: `PageParts`, `RecordPage`, `Icon`, `ConfirmDialog`, `FormFields`, `DateInput`, `SearchPicker`, `HiddenAmount`, `useLazyData`, `useRunOnce` and `useUnsavedChanges`.
 - Call `dataService.markChanged("products")` with the kinds that changed, `markBillsChanged()` or `clearAllCache()` after a change, or screens keep showing old data.
 - Texts in the app are short, simple English. Dates go through `configService`, and amounts through `formatMoney`.
 - Don't add a package when a few lines do the job.

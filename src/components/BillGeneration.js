@@ -14,6 +14,7 @@ import { formatMoney } from "../services/money"
 import BillItemModal from "./BillItemModal"
 import BillItemsTable from "./BillItemsTable"
 import { BillItemsCard, ChosenCard, FieldCard, FilerBadge, HeaderFigure, HeaderFigures, PersonField } from "./BillParts"
+import DateInput from "./DateInput"
 import Icon from "./Icon"
 import { EmptyState, PageHeader, PageLayout } from "./PageParts"
 import { ClientPicker } from "./SearchPicker"
@@ -149,13 +150,7 @@ export default function BillGeneration() {
         </FieldCard>
 
         <FieldCard label="Bill Date *" htmlFor="billDate">
-          <input
-            type="date"
-            id="billDate"
-            value={billDate}
-            onChange={(event) => setBillDate(event.target.value)}
-            className="field"
-          />
+          <DateInput id="billDate" value={billDate} onChange={setBillDate} />
         </FieldCard>
 
         <FieldCard label="Field Officer *">

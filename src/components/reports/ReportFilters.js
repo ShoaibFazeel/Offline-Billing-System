@@ -1,4 +1,5 @@
 import { useState } from "react"
+import DateInput from "../DateInput"
 import Icon from "../Icon"
 import SearchBar from "../SearchBar"
 import { REPORT_TYPES } from "./reportTypes"
@@ -258,12 +259,11 @@ export default function ReportFilters({ filters, options, onChange }) {
         </Filter>
         {[["from", "From Date"], ["to", "To Date"]].map(([name, label]) => (
           <Filter key={name} label={label}>
-            <InputWithIcon
-              icon="calendar"
-              type="date"
+            <DateInput
               name={name}
               value={dateFilter[name]}
-              onChange={(event) => onChange({ dateFilter: { ...dateFilter, [name]: event.target.value } })}
+              onChange={(date) => onChange({ dateFilter: { ...dateFilter, [name]: date } })}
+              canClear
             />
           </Filter>
         ))}

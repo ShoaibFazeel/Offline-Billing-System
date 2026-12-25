@@ -15,6 +15,7 @@ import { ClearListButton } from "./BillItemHelpers"
 import BillItemModal from "./BillItemModal"
 import BillItemsTable from "./BillItemsTable"
 import { FilerBadge, HeaderFigure, HeaderFigures, PersonField } from "./BillParts"
+import DateInput from "./DateInput"
 import Icon from "./Icon"
 import { CardHeader, DialogHeader, EmptyState, PageHeader, PageLayout, PageWindow, TableHead } from "./PageParts"
 import { ClientPicker } from "./SearchPicker"
@@ -267,7 +268,7 @@ function BatchDetails({ billDate, onDateChange, fieldOfficerField, salesmanField
       <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
         <div>
           <label className="field-label" htmlFor="batch-date">Invoice Date *</label>
-          <input id="batch-date" type="date" value={billDate} onChange={(event) => onDateChange(event.target.value)} className="field" />
+          <DateInput id="batch-date" value={billDate} onChange={onDateChange} />
         </div>
         <div>
           <label className="field-label">Field Officer *</label>

@@ -253,6 +253,10 @@
   .field {
     @apply w-full rounded-xl border border-line bg-surface/80 px-3.5 py-2.5 text-sm text-ink transition-colors placeholder:text-ink-soft/80 hover:border-ink-soft focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent disabled:bg-surface/40 disabled:text-ink-soft;
   }
+  /* DateInput has its own button and calendar */
+  .field::-webkit-calendar-picker-indicator {
+    display: none;
+  }
   .field-label {
     @apply mb-1.5 block text-sm font-semibold text-ink;
   }
