@@ -4,6 +4,7 @@ import { useState, useEffect } from "react"
 import toast from "react-hot-toast"
 import configService from "../services/ConfigService"
 import dataService from "../services/DataService"
+import { downloadFile } from "../printing/pdf"
 import { useSession } from "../hooks/useSession"
 import { getApiErrorMessage } from "../services/apiError"
 import ActivityLog from "./ActivityLog"
@@ -91,6 +92,7 @@ function Settings() {
 
     try {
       await window.api.updateCompanyInfo(companyInfo)
+      dataService.clearAllCache() // the dashboard shows it
       toast.success("Company information saved successfully")
     } catch (error) {
       console.error("Error saving company info:", error)
@@ -197,19 +199,8 @@ function Settings() {
 
   const exportData = async (type) => {
     try {
-      const filename = EXPORT_FILES[type]
       const data = await window.api.exportData(type)
-
-      const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" })
-      const url = URL.createObjectURL(blob)
-      const link = document.createElement("a")
-      link.href = url
-      link.download = filename
-      document.body.appendChild(link)
-      link.click()
-      document.body.removeChild(link)
-      URL.revokeObjectURL(url)
-
+      downloadFile(JSON.stringify(data, null, 2), EXPORT_FILES[type], "application/json")
       toast.success(`${type === "all" ? "All data" : type} exported successfully`)
     } catch (error) {
       console.error(`Error exporting ${type}:`, error)

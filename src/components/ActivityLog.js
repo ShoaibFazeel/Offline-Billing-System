@@ -27,9 +27,10 @@ export default function ActivityLog() {
   const [error, setError] = useState("")
 
   const loadMore = async () => {
+    const offset = entries.length
     try {
-      const page = await window.api.getActivity({ limit: PAGE_SIZE, offset: entries.length })
-      setEntries((current) => [...current, ...page.data])
+      const page = await window.api.getActivity({ limit: PAGE_SIZE, offset })
+      setEntries((current) => [...current.slice(0, offset), ...page.data]) // a double click loads a page once
       setHasMore(page.hasMore)
     } catch (loadError) {
       console.error("Error loading activity:", loadError)

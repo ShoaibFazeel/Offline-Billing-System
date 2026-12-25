@@ -100,7 +100,8 @@ export function downloadFile(content, fileName, type) {
   document.body.appendChild(link)
   link.click()
   document.body.removeChild(link)
-  URL.revokeObjectURL(link.href)
+  // Not at once: the download still has to read it
+  setTimeout(() => URL.revokeObjectURL(link.href), 60000)
 }
 
 /** Make a PDF and save it as a file. createBytes may return nothing when it already told the user why. */

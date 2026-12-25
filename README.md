@@ -71,8 +71,11 @@ npm run dev -- --user-data-dir=C:\temp\billing-test
 Run the tests with:
 
 ```bash
-npm test
+npm test          # rules and calculations
+npm run test:e2e  # the real app, with its own empty data folder
 ```
+
+[AGENTS.md](AGENTS.md) lists everything a new feature needs, for AI tools and for people.
 
 ## Building the installer
 

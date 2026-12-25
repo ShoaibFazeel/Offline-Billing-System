@@ -17,7 +17,9 @@
     "build:linux": "npm run build-react && electron-builder --linux",
     "build:win64": "npm run build-react && electron-builder --win --x64",
     "dist": "npm run build-react && electron-builder --publish=never",
-    "test": "cross-env ELECTRON_RUN_AS_NODE=1 electron --test tests/*.test.cjs"
+    "test": "cross-env ELECTRON_RUN_AS_NODE=1 electron --test tests/*.test.cjs",
+    "test:e2e": "npm run build-react && node --test --test-reporter=spec --test-concurrency=3 tests/e2e/*.test.cjs",
+    "test:all": "npm test && npm run test:e2e"
   },
   "author": "",
   "license": "ISC",
@@ -41,6 +43,7 @@
     "css-loader": "^6.8.1",
     "electron": "^45.8.2",
     "electron-builder": "^26.18.0",
+    "playwright-core": "^1.66.1",
     "postcss": "^8.4.24",
     "postcss-loader": "^7.3.3",
     "style-loader": "^3.3.3",

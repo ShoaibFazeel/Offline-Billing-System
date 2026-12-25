@@ -76,7 +76,7 @@ function readRecords(kind, records) {
     if (!record || typeof record !== "object" || !identify(record)) {
       throw new Error(`This file does not contain ${label}. Nothing was changed.`)
     }
-    const row = { _id: text(record._id || (kind === "bills" && record.billId)) || generateId(), ...read(record) }
+    const row = { _id: text(record._id || (kind === "bills" ? record.billId : "")) || generateId(), ...read(record) }
     if (ids.has(row._id)) throw new Error(`This file has the same record twice (${row._id}). Nothing was changed.`)
     ids.add(row._id)
     return row

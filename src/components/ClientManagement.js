@@ -52,7 +52,7 @@ function ClientManagement() {
   useEffect(() => {
     if (isModalOpen && clientNameInputRef.current) {
       setTimeout(() => {
-        clientNameInputRef.current.focus()
+        clientNameInputRef.current?.focus()
       }, 100)
     }
   }, [isModalOpen])

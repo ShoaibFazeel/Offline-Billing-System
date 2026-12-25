@@ -65,7 +65,7 @@ function InventoryManagement() {
   useEffect(() => {
     if (isModalOpen && productNameInputRef.current) {
       setTimeout(() => {
-        productNameInputRef.current.focus()
+        productNameInputRef.current?.focus()
       }, 100)
     }
   }, [isModalOpen])

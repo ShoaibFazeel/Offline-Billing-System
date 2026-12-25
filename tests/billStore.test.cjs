@@ -228,6 +228,13 @@ test("a wrong, empty or double file replaces nothing", () => {
   assert.throws(() => importAllData(db, { products: [], clients: [], bills: [], fieldOfficers: [], salesmen: [] }), /empty/)
 })
 
+test("imported records without an ID each get their own", () => {
+  importRecords(db, "products", [{ productName: "A" }, { productName: "B" }])
+  const ids = db.prepare("SELECT _id AS id FROM products").all().map(({ id }) => id)
+  assert.equal(new Set(ids).size, 2)
+  assert.ok(ids.every((id) => id.length > 20))
+})
+
 test("purchase prices equal to the selling price are kept from new backups only", () => {
   const product = { _id: "a", productName: "A", productPrice: 50, purchasePrice: 50 }
   importRecords(db, "products", [product, { ...product, _id: "b", hasPurchasePrice: true }])
