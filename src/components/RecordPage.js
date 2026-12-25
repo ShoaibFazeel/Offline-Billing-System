@@ -1,6 +1,6 @@
 // The parts of a page that lists one kind of record. editor comes from useRecordEditor.
 import Icon from "./Icon"
-import { DialogHeader, EmptyState, LoadError, PageHeader, Spinner, TableHead, TableTitle } from "./PageParts"
+import { DialogHeader, EmptyState, LoadError, PageHeader, PageWindow, Spinner, TableHead, TableTitle } from "./PageParts"
 
 export function RecordPageHeader({ title, subtitle, addLabel, editor }) {
   return (
@@ -109,17 +109,19 @@ function RowActions({ record, editor }) {
 /** The window for adding or editing a record. children are its form fields. */
 export function RecordForm({ title, submitLabel, widthClass = "max-w-lg", editor, children }) {
   return (
-    <div className="overlay">
-      <div className={`dialog my-auto ${widthClass}`}>
-        <DialogHeader title={title} onClose={editor.close} />
-        <form onSubmit={editor.save} ref={editor.formRef} className="space-y-4 px-6 pb-6">
-          {children}
-          <div className="flex justify-end gap-2 pt-2">
-            <button type="button" onClick={editor.close} className="pill-light">Cancel</button>
-            <button type="submit" disabled={editor.isBusy} className="pill-dark">{submitLabel}</button>
-          </div>
-        </form>
+    <PageWindow>
+      <div className="overlay">
+        <div className={`dialog my-auto ${widthClass}`}>
+          <DialogHeader title={title} onClose={editor.close} />
+          <form onSubmit={editor.save} ref={editor.formRef} className="space-y-4 px-6 pb-6">
+            {children}
+            <div className="flex justify-end gap-2 pt-2">
+              <button type="button" onClick={editor.close} className="pill-light">Cancel</button>
+              <button type="submit" disabled={editor.isBusy} className="pill-dark">{submitLabel}</button>
+            </div>
+          </form>
+        </div>
       </div>
-    </div>
+    </PageWindow>
   )
 }

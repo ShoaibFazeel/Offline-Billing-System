@@ -16,7 +16,7 @@ import BillItemModal from "./BillItemModal"
 import BillItemsTable from "./BillItemsTable"
 import { FilerBadge, HeaderFigure, HeaderFigures, PersonField } from "./BillParts"
 import Icon from "./Icon"
-import { CardHeader, DialogHeader, EmptyState, PageHeader, PageLayout, TableHead } from "./PageParts"
+import { CardHeader, DialogHeader, EmptyState, PageHeader, PageLayout, PageWindow, TableHead } from "./PageParts"
 import { ClientPicker } from "./SearchPicker"
 
 /** The open bill while there is none: index is its place in the queue, or null for a new bill */
@@ -323,61 +323,63 @@ function BillWindow({ draft, subtitle, clients, editor, clientSearchRef, addProd
   const { client, items, index } = draft
 
   return (
-    <div className="overlay">
-      <div className="dialog flex max-h-[92vh] max-w-5xl flex-col">
-        <DialogHeader title={index === null ? "Add Bill to Batch" : `Edit Bill #${index + 1}`} subtitle={subtitle} onClose={onClose} />
+    <PageWindow>
+      <div className="overlay">
+        <div className="dialog flex max-h-[92vh] max-w-5xl flex-col">
+          <DialogHeader title={index === null ? "Add Bill to Batch" : `Edit Bill #${index + 1}`} subtitle={subtitle} onClose={onClose} />
 
-        <div className="flex-1 space-y-4 overflow-y-auto px-6 pb-5">
-          <div className="tile p-5">
-            <label className="field-label">Select Client *</label>
-            <ClientPicker
-              clients={clients}
-              onSelect={onSelectClient}
-              inputRef={clientSearchRef}
-              placeholder="Search client by name or phone..."
-              listClassName="max-h-56"
-            />
-            {client && (
-              <div className="mt-3 flex items-center justify-between gap-3 text-sm">
-                <div>
-                  <div className="font-semibold">{client.clientName}</div>
-                  <div className="text-ink-soft">{[client.clientNumber, client.clientAddress].filter(Boolean).join(", ")}</div>
+          <div className="flex-1 space-y-4 scroll-fade overflow-y-auto px-6 pb-5">
+            <div className="tile p-5">
+              <label className="field-label">Select Client *</label>
+              <ClientPicker
+                clients={clients}
+                onSelect={onSelectClient}
+                inputRef={clientSearchRef}
+                placeholder="Search client by name or phone..."
+                listClassName="max-h-56"
+              />
+              {client && (
+                <div className="mt-3 flex items-center justify-between gap-3 text-sm">
+                  <div>
+                    <div className="font-semibold">{client.clientName}</div>
+                    <div className="text-ink-soft">{[client.clientNumber, client.clientAddress].filter(Boolean).join(", ")}</div>
+                  </div>
+                  <FilerBadge client={client} showNtn={false} />
                 </div>
-                <FilerBadge client={client} showNtn={false} />
-              </div>
-            )}
-          </div>
-
-          <div className="tile p-5">
-            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-              <h3 className="font-semibold">Products in This Bill ({items.length})</h3>
-              <div className="flex items-center gap-3">
-                <ClearListButton itemCount={items.length} onClear={editor.clearItems} />
-                {items.length > 0 && <span className="font-semibold tabular-nums">{formatMoney(calculateBillTotal(items))}</span>}
-                <button type="button" onClick={onAddProduct} ref={addProductButtonRef} title="Add product (Ctrl+Shift+A)" className="pill-light">
-                  <Icon name="plus" className="w-4 h-4" />
-                  Add Product <kbd className="key">Ctrl+Shift+A</kbd>
-                </button>
-              </div>
+              )}
             </div>
-            {items.length === 0 ? (
-              <p className="py-8 text-center text-sm text-ink-soft">
-                No products added to this bill yet.{!client && " Select a client first."}
-              </p>
-            ) : (
-              <BillItemsTable items={items} onEdit={editor.editItem} onRemove={editor.removeItem} />
-            )}
-          </div>
-        </div>
 
-        <div className="flex justify-end gap-2 border-t border-ink/10 px-6 py-4">
-          <button type="button" onClick={onClose} className="pill-light">Cancel</button>
-          <button type="button" onClick={onDone} title="Add this bill to the batch queue (Ctrl+Enter)" className="pill-dark">
-            Add Bill to Queue <kbd className="key">Ctrl+Enter</kbd>
-          </button>
+            <div className="tile p-5">
+              <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                <h3 className="font-semibold">Products in This Bill ({items.length})</h3>
+                <div className="flex items-center gap-3">
+                  <ClearListButton itemCount={items.length} onClear={editor.clearItems} />
+                  {items.length > 0 && <span className="font-semibold tabular-nums">{formatMoney(calculateBillTotal(items))}</span>}
+                  <button type="button" onClick={onAddProduct} ref={addProductButtonRef} title="Add product (Ctrl+Shift+A)" className="pill-light">
+                    <Icon name="plus" className="w-4 h-4" />
+                    Add Product <kbd className="key">Ctrl+Shift+A</kbd>
+                  </button>
+                </div>
+              </div>
+              {items.length === 0 ? (
+                <p className="py-8 text-center text-sm text-ink-soft">
+                  No products added to this bill yet.{!client && " Select a client first."}
+                </p>
+              ) : (
+                <BillItemsTable items={items} onEdit={editor.editItem} onRemove={editor.removeItem} />
+              )}
+            </div>
+          </div>
+
+          <div className="flex justify-end gap-2 border-t border-ink/10 px-6 py-4">
+            <button type="button" onClick={onClose} className="pill-light">Cancel</button>
+            <button type="button" onClick={onDone} title="Add this bill to the batch queue (Ctrl+Enter)" className="pill-dark">
+              Add Bill to Queue <kbd className="key">Ctrl+Enter</kbd>
+            </button>
+          </div>
         </div>
       </div>
-    </div>
+    </PageWindow>
   )
 }
 

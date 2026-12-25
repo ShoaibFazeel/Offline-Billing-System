@@ -73,7 +73,7 @@ function AppLayout({ appUpdate }) {
     <div className="room flex h-screen gap-3 p-3 lg:gap-4 lg:p-4 overflow-hidden">
       <Sidebar />
       <main className="glass flex-1 min-w-0">
-        <div className="panel-scroll h-full overflow-y-auto rounded-[inherit] p-5 lg:p-6">
+        <div className="panel-scroll scroll-fade h-full overflow-y-auto rounded-[inherit] p-5 lg:p-6">
           <UpdateBanner {...appUpdate} />
           <Routes>
             <Route path="/" element={<Page path="/"><Dashboard /></Page>} />
@@ -91,6 +91,7 @@ function AppLayout({ appUpdate }) {
           </Routes>
         </div>
       </main>
+      <div id="page-windows" />
     </div>
   )
 }
@@ -117,7 +118,7 @@ function Sidebar() {
         <span className={`menu-label font-semibold ${isOpen ? "" : "opacity-0"}`}>Offline Billing</span>
       </div>
 
-      <nav className="flex-1 divide-y divide-ink/10 overflow-y-auto overflow-x-hidden px-3 pb-3">
+      <nav className="scroll-fade flex-1 divide-y divide-ink/10 overflow-y-auto overflow-x-hidden px-3 pb-3">
         <NavGroup>
           <NavLink to="/" icon="home" label="Dashboard" showLabel={isOpen} />
           <NavLink to="/bill/new" icon="plus" label="New Bill" showLabel={isOpen} />

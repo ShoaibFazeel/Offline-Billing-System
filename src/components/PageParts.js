@@ -1,5 +1,9 @@
 // The parts that most pages are built from
+import { createPortal } from "react-dom"
 import Icon from "./Icon"
+
+/** Draws a window outside of the page, whose edges fade while scrolling. The lock screen still hides it. */
+export const PageWindow = ({ children }) => createPortal(children, document.getElementById("page-windows"))
 
 export function PageLayout({ children }) {
   return <div className="appear mx-auto max-w-[1400px]">{children}</div>

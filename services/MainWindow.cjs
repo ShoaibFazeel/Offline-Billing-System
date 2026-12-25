@@ -50,6 +50,8 @@ function createMainWindow() {
     width: 1200,
     height: 800,
     backgroundColor: nativeTheme.shouldUseDarkColors ? "#12100e" : "#b3a391", // until the screen is drawn
+    // The installed app has the icon in its .exe file
+    icon: app.isPackaged ? undefined : path.join(ROOT, "build-resources", "icon.ico"),
     // Windows draws a white line under a visible menu in dark mode. The Alt key still shows the menu.
     autoHideMenuBar: true,
     webPreferences: {

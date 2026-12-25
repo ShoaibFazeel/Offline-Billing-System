@@ -1,7 +1,7 @@
 import { useState } from "react"
 import { calculateBillTotal, searchRecords } from "../services/billItems"
 import { BillItemCard, ClearListButton, LastQuantityButton, ProductDetails, ProductPrices } from "./BillItemHelpers"
-import { DialogHeader } from "./PageParts"
+import { DialogHeader, PageWindow } from "./PageParts"
 import { ProductPicker } from "./SearchPicker"
 import Icon from "./Icon"
 import { formatMoney } from "../services/money"
@@ -21,39 +21,41 @@ export default function BillItemModal({ editor, clientName }) {
   const { editingIndex } = editor
 
   return (
-    <div className="overlay z-[60]">
-      <div className="dialog flex max-h-[92vh] max-w-6xl flex-col" onClick={(event) => event.stopPropagation()}>
-        <DialogHeader
-          title={editingIndex !== null ? `Edit Item #${editingIndex + 1}` : "Add New Product"}
-          subtitle={clientName ? `For ${clientName}` : "No client selected"}
-          onClose={editor.close}
-        >
-          <div className="text-right">
-            <div className="text-sm text-ink-soft">Current Total</div>
-            <div className="text-xl font-semibold tracking-tight tabular-nums">{formatMoney(calculateBillTotal(editor.items))}</div>
-          </div>
-        </DialogHeader>
+    <PageWindow>
+      <div className="overlay z-[60]">
+        <div className="dialog flex max-h-[92vh] max-w-6xl flex-col" onClick={(event) => event.stopPropagation()}>
+          <DialogHeader
+            title={editingIndex !== null ? `Edit Item #${editingIndex + 1}` : "Add New Product"}
+            subtitle={clientName ? `For ${clientName}` : "No client selected"}
+            onClose={editor.close}
+          >
+            <div className="text-right">
+              <div className="text-sm text-ink-soft">Current Total</div>
+              <div className="text-xl font-semibold tracking-tight tabular-nums">{formatMoney(calculateBillTotal(editor.items))}</div>
+            </div>
+          </DialogHeader>
 
-        <div className="grid flex-1 grid-cols-1 items-start gap-5 overflow-y-auto px-6 pb-5 lg:grid-cols-12">
-          <AddedItems editor={editor} />
-          <div className="space-y-4 lg:col-span-8">
-            <ItemForm editor={editor} />
-            <BonusItems editor={editor} />
+          <div className="grid flex-1 grid-cols-1 items-start gap-5 scroll-fade overflow-y-auto px-6 pb-5 lg:grid-cols-12">
+            <AddedItems editor={editor} />
+            <div className="space-y-4 lg:col-span-8">
+              <ItemForm editor={editor} />
+              <BonusItems editor={editor} />
+            </div>
           </div>
-        </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-ink/10 px-6 py-3.5">
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-ink-soft">
-            {SHORTCUTS.map(([keys, action]) => (
-              <span key={keys}>
-                <kbd className="key ml-0">{keys}</kbd> {action}
-              </span>
-            ))}
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-ink/10 px-6 py-3.5">
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-ink-soft">
+              {SHORTCUTS.map(([keys, action]) => (
+                <span key={keys}>
+                  <kbd className="key ml-0">{keys}</kbd> {action}
+                </span>
+              ))}
+            </div>
+            <button type="button" onClick={editor.close} className="pill-light">Done</button>
           </div>
-          <button type="button" onClick={editor.close} className="pill-light">Done</button>
         </div>
       </div>
-    </div>
+    </PageWindow>
   )
 }
 

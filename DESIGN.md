@@ -99,6 +99,7 @@ The classes are in `src/index.css`, the React parts in `src/components/PageParts
 
 - **Page**: `PageLayout`, `PageHeader`, `CardHeader`, `EmptyState`. Figures beside the title are `HeaderFigure`.
 - **Surfaces**: panel (`.glass` on `.room`), card (`.glass-card`), box in a card (`.tile`), window (`.dialog` in `.overlay`, with `DialogHeader`), dropdown (`.menu` with `.menu-item`).
+- **Scroll areas**: `.scroll-fade`, so that content fades at the edge instead of being cut. The page has it, so a window opened from a page goes inside `PageWindow`, or it would fade too.
 - **Questions**: `askToConfirm` from `src/services/confirm.js`, which shows `ConfirmDialog` and resolves to true or false.
 - **Buttons**: `.pill-dark` for the main action, `.pill-light` for others, `.pill-danger` to confirm deleting. In rows and small places `.chip`, `.chip-red`, `.chip-dark` and `.chip-danger`. `.icon-button` for icons alone, with a title. `.text-link` for links in text.
 - **Fields**: `.field` with `.field-label` above it.

@@ -108,6 +108,28 @@
   }
 }
 
+/* How far the content fades at the edges of a scroll area, see .scroll-fade */
+@property --fade-top {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+@property --fade-bottom {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+@keyframes fade-top {
+  to {
+    --fade-top: 36px;
+  }
+}
+@keyframes fade-bottom {
+  from {
+    --fade-bottom: 36px;
+  }
+}
+
 @keyframes appear {
   from {
     opacity: 0;
@@ -150,6 +172,14 @@
   /* The bar ends before the round corners of the panel */
   .panel-scroll::-webkit-scrollbar-track {
     margin-block: 26px;
+  }
+  /* Content fades out at an edge instead of being cut, but only where there is more to scroll to.
+     It also hides windows inside of it, so those need PageWindow. */
+  .scroll-fade {
+    mask-image: linear-gradient(transparent, #000 var(--fade-top) calc(100% - var(--fade-bottom)), transparent);
+    animation: fade-top linear both, fade-bottom linear both;
+    animation-timeline: scroll(self), scroll(self);
+    animation-range: 0 48px, calc(100% - 48px) 100%;
   }
   /* The name beside an icon of the side menu, which fades when the menu closes */
   .menu-label {
