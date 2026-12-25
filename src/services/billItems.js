@@ -8,7 +8,7 @@ const PRODUCT_DETAILS = ["productId", "productName", "companyName", "containerSi
 const pickProductDetails = (source) =>
   Object.fromEntries(PRODUCT_DETAILS.map((field) => [field, source?.[field] || ""]))
 
-export function generateUniqueId() {
+function generateUniqueId() {
   return `item_${Date.now()}_${Math.random().toString(36).slice(2, 11)}`
 }
 
@@ -127,3 +127,30 @@ export function calculateBillProfit(bill, products) {
   }
   return { profit: roundMoney(profit), itemsWithoutCost }
 }
+
+/**
+ * Messages for everything that keeps a bill with flat items from being saved. originalItems are the
+ * saved ones of a bill that is being edited.
+ */
+export function findSaveProblems(bill, products, originalItems) {
+  const problem = findBillProblem(bill)
+  if (problem) return [problem]
+
+  const requiredLabel = originalItems ? "Additional required" : "Required"
+  return findStockShortages(bill.items, products, originalItems).map(
+    ({ product, required }) =>
+      `Insufficient inventory for ${product.productName}. Available: ${product.quantity}, ${requiredLabel}: ${required}`,
+  )
+}
+
+/** Very old bills have no invoice number. The start of their key is shown instead. */
+export const getInvoiceNumber = (bill) => bill.billId || bill._id.substring(0, 8)
+
+/** The newest invoice first */
+export const sortByInvoiceNumber = (bills) =>
+  [...bills].sort((a, b) => {
+    const [numberA, numberB] = [a, b].map((bill) => String(bill.billId || bill._id || ""))
+    if (!numberA || !numberB) return numberA ? -1 : numberB ? 1 : 0
+    if (!isNaN(numberA) && !isNaN(numberB)) return numberB - numberA
+    return numberB.localeCompare(numberA, undefined, { numeric: true, sensitivity: "base" })
+  })

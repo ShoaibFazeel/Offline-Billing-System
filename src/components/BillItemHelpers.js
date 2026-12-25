@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react"
+import { formatAmount } from "../services/money"
 
 /** What this client was given last time for this product, or null. */
 export function useLastPurchase(clientId, productId, excludeBillId) {
@@ -23,9 +24,6 @@ export function useLastPurchase(clientId, productId, excludeBillId) {
 
   return lastPurchase
 }
-
-const formatAmount = (amount) =>
-  amount.toLocaleString("en-PK", { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 
 const formatDiscount = ({ discount, extraDiscount }) =>
   extraDiscount ? `${discount || 0}% + ${extraDiscount}%` : `${discount}%`

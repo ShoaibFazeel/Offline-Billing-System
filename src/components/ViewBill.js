@@ -1,41 +1,45 @@
-"use client"
-
 import { useEffect, useState } from "react"
-import { useNavigate, useParams } from "react-router-dom"
 import toast from "react-hot-toast"
+import { useNavigate, useParams } from "react-router-dom"
 import { useBillFormData } from "../hooks/useBillFormData"
 import { useBillItemEditor } from "../hooks/useBillItemEditor"
+import { useBillShortcuts } from "../hooks/useBillShortcuts"
 import { useRunOnce } from "../hooks/useRunOnce"
 import { useSession } from "../hooks/useSession"
 import { confirmLeaving, useUnsavedChanges } from "../hooks/useUnsavedChanges"
 import { createInvoicePdf, downloadPdf, getInvoiceFileName, openPdf } from "../printing/pdf"
-import { calculateBillTotal, findBillProblem, findStockShortages, flattenBillItems, groupBillItems } from "../services/billItems"
+import { getSaveErrorMessage } from "../services/apiError"
+import { calculateBillTotal, findSaveProblems, flattenBillItems, getInvoiceNumber, groupBillItems } from "../services/billItems"
 import configService from "../services/ConfigService"
-import dataService, { getBillSaveErrorMessage } from "../services/DataService"
+import dataService from "../services/DataService"
+import { formatMoney } from "../services/money"
 import storageService from "../services/StorageService"
 import { ActivityList } from "./ActivityLog"
-import { ClearListButton } from "./BillItemHelpers"
 import BillItemModal from "./BillItemModal"
 import BillItemsTable from "./BillItemsTable"
-import { ClientPicker, PersonPicker } from "./SearchPicker"
+import { BillItemsCard, FilerBadge, PersonField } from "./BillParts"
+import CancelInvoiceButton from "./CancelInvoiceButton"
+import Icon from "./Icon"
+import { PageLayout, Spinner } from "./PageParts"
+import { ClientPicker } from "./SearchPicker"
 
 const SOURCE_PAGE_ROUTES = { dashboard: "/", reports: "/reports" }
 
-function ViewBill() {
+const findById = (records, id) => records.find((record) => String(record._id) === String(id))
+
+export default function ViewBill() {
   const { id } = useParams()
   const navigate = useNavigate()
-  const { can } = useSession()
-  const { clients, products, fieldOfficers, salesmen } = useBillFormData()
+  const formData = useBillFormData()
 
   const [bill, setBill] = useState(null)
-  const [isLoading, setIsLoading] = useState(true)
-  const [isEditing, setIsEditing] = useState(false)
-  const [editedBill, setEditedBill] = useState(null) // items grouped with their bonus items
-  const [showDiscountAsAmount, setShowDiscountAsAmount] = useState(true)
-  const [confirmingCancel, setConfirmingCancel] = useState(false)
-  const [hasChanges, setHasChanges] = useState(false)
   const [activity, setActivity] = useState([])
-  const [isBusy, runOnce] = useRunOnce()
+  const [isLoading, setIsLoading] = useState(true)
+  const [editedBill, setEditedBill] = useState(null) // items grouped with their bonus items
+  const [isEditing, setIsEditing] = useState(false)
+  const [hasChanges, setHasChanges] = useState(false)
+  const [showDiscountAsAmount, setShowDiscountAsAmount] = useState(true)
+  const [isSaving, runOnce] = useRunOnce()
   useUnsavedChanges(isEditing && hasChanges)
 
   const changeBill = (changes) => {
@@ -46,7 +50,7 @@ function ViewBill() {
   const editor = useBillItemEditor({
     items: editedBill?.items || [],
     onItemsChange: (items) => changeBill({ items }),
-    products,
+    products: formData.products,
     clientId: editedBill?.clientId,
     excludeBillId: editedBill?._id,
   })
@@ -78,49 +82,28 @@ function ViewBill() {
   const saveBill = () =>
     runOnce(async () => {
       const items = flattenBillItems(editedBill.items)
-      const problem = findBillProblem({ ...editedBill, items })
-      if (problem) {
-        toast.error(problem)
-        return
-      }
-      const shortages = findStockShortages(items, products, bill.items)
-      if (shortages.length > 0) {
-        shortages.forEach(({ product, required }) =>
-          toast.error(
-            `Insufficient inventory for ${product.productName}. Available: ${product.quantity}, Additional required: ${required}`,
-          ),
-        )
+      const problems = findSaveProblems({ ...editedBill, items }, formData.products, bill.items)
+      if (problems.length > 0) {
+        problems.forEach((problem) => toast.error(problem))
         return
       }
 
       try {
         await window.api.updateBill({ ...editedBill, items, totalAmount: calculateBillTotal(items) })
-        dataService.invalidateCacheOnModification("bills")
-        dataService.invalidateCacheOnModification("products")
+        dataService.markBillsChanged()
         toast.success("Bill updated successfully")
         await fetchBill()
         setIsEditing(false)
       } catch (error) {
         console.error("Error updating bill:", error)
-        toast.error(getBillSaveErrorMessage(error, "Failed to update bill"))
+        toast.error(getSaveErrorMessage(error, "Failed to update bill"))
       }
     })
 
-  const cancelInvoice = () =>
-    runOnce(async () => {
-      try {
-        await window.api.cancelBill(bill._id)
-        dataService.invalidateCacheOnModification("bills")
-        dataService.invalidateCacheOnModification("products")
-        toast.success("Invoice cancelled")
-        await fetchBill()
-      } catch (error) {
-        console.error("Error cancelling invoice:", error)
-        toast.error("Failed to cancel invoice")
-      } finally {
-        setConfirmingCancel(false)
-      }
-    })
+  const discardChanges = () => {
+    setIsEditing(false)
+    fetchBill()
+  }
 
   const goBack = () => {
     if (!confirmLeaving()) return
@@ -129,194 +112,30 @@ function ViewBill() {
     navigate(SOURCE_PAGE_ROUTES[sourcePage] || "/bills")
   }
 
-  // Registered on every render, so the shortcuts always act on what is on screen
-  useEffect(() => {
-    const handleKeyDown = (event) => {
-      if (!isEditing || editor.handleShortcut(event)) return
-      if (!event.ctrlKey && !event.metaKey) return
+  useBillShortcuts({ isActive: isEditing, editor, openProductWindow, save: saveBill })
 
-      const key = event.key.toLowerCase()
-      if (event.shiftKey && key === "a" && !editor.isOpen) {
-        event.preventDefault()
-        openProductWindow()
-      } else if (key === "s") {
-        event.preventDefault()
-        saveBill()
-      }
-    }
-
-    window.addEventListener("keydown", handleKeyDown)
-    return () => window.removeEventListener("keydown", handleKeyDown)
-  })
-
-  const createPdfBytes = () => createInvoicePdf(bill, { products, showDiscountAsAmount })
-
-  if (isLoading) {
-    return (
-      <div className="p-12 text-center">
-        <div className="inline-block animate-spin rounded-full h-8 w-8 border-b-2 border-blue-600"></div>
-        <p className="mt-2 text-sm font-medium text-gray-600">Loading invoice details...</p>
-      </div>
-    )
-  }
-
-  if (!bill) {
-    return (
-      <div className="p-12 text-center">
-        <h2 className="text-xl font-bold text-gray-800">Bill Not Found</h2>
-        <p className="text-sm text-gray-500 mt-1">The requested bill does not exist or was deleted.</p>
-        <button onClick={() => navigate("/bills")} className="mt-4 bg-blue-600 text-white px-4 py-2 rounded-xl text-sm font-semibold">
-          Return to Bill History
-        </button>
-      </div>
-    )
-  }
-
-  const fieldOfficer = fieldOfficers.find((o) => String(o._id) === String(bill.fieldOfficerId))
-  const salesman = salesmen.find((s) => String(s._id) === String(bill.salesmanId))
-  const editedFieldOfficer = fieldOfficers.find((o) => String(o._id) === String(editedBill?.fieldOfficerId))
-  const editedSalesman = salesmen.find((s) => String(s._id) === String(editedBill?.salesmanId))
-  const editedFieldOfficerName = editedFieldOfficer?.name || editedBill?.fieldOfficerName || "Selected officer"
-  const editedFieldOfficerPhone = editedFieldOfficer?.phoneNumber || editedBill?.fieldOfficerPhone
-  const editedSalesmanName = editedSalesman?.name || editedBill?.salesmanName || "Selected salesman"
-  const editedSalesmanPhone = editedSalesman?.phoneNumber || editedBill?.salesmanPhone
-  const activeClient = clients.find((c) => c._id === (isEditing ? editedBill.clientId : bill.clientId))
+  if (isLoading) return <Spinner text="Loading invoice details..." />
+  if (!bill) return <BillNotFound />
 
   const items = isEditing ? editedBill.items : bill.items
-  const displayBillTotal = isEditing ? calculateBillTotal(items) : bill.totalAmount
+  const total = isEditing ? calculateBillTotal(items) : bill.totalAmount
 
   return (
-    <div className="max-w-7xl mx-auto pb-12 px-2 sm:px-4">
-      {/* Top Header Card */}
-      <div className="mb-6 bg-gradient-to-r from-blue-700 via-blue-800 to-indigo-900 rounded-2xl shadow-xl p-6 text-white flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
-        <div className="flex items-center gap-3">
-          <button
-            onClick={goBack}
-            className="p-2.5 bg-white/10 hover:bg-white/20 text-white rounded-xl backdrop-blur-md border border-white/15 transition-all"
-            title="Back to History"
-          >
-            <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.5" d="M10 19l-7-7m0 0l7-7m-7 7h18" />
-            </svg>
-          </button>
-          <div>
-            <div className="flex items-center gap-2">
-              <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight">
-                Bill #{bill.billId ? bill.billId : bill._id.substring(0, 8)}
-              </h1>
-              {isEditing && (
-                <span className="px-2.5 py-0.5 bg-amber-400 text-amber-950 font-black text-xs uppercase rounded-full shadow-sm">
-                  EDIT MODE
-                </span>
-              )}
-              {bill.isCancelled && (
-                <span className="px-2.5 py-0.5 bg-red-500 text-white font-black text-xs uppercase rounded-full shadow-sm">
-                  Cancelled
-                </span>
-              )}
-            </div>
-            <p className="text-blue-200 text-sm mt-0.5">
-              Issued on: {configService.formatDate(bill.billDate)}
-            </p>
-          </div>
-        </div>
-
-        {/* Action Controls & Total Chip */}
-        <div className="flex flex-wrap items-center gap-3 w-full md:w-auto justify-between md:justify-end">
-          <div className="flex items-center gap-2 bg-white/10 backdrop-blur-md px-3.5 py-2 rounded-xl border border-white/15">
-            <span className="text-xs uppercase tracking-wider text-blue-200 font-semibold">Bill Total:</span>
-            <span className="text-lg font-extrabold text-white">
-              PKR {displayBillTotal.toLocaleString("en-PK", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-            </span>
-          </div>
-
-          <div className="flex items-center gap-2">
-            {!isEditing ? (
-              <>
-                <button
-                  onClick={() => setShowDiscountAsAmount(!showDiscountAsAmount)}
-                  className="bg-white/10 hover:bg-white/20 text-white px-3 py-2 rounded-xl text-xs font-semibold backdrop-blur-md border border-white/15 transition-all"
-                  title="Toggle discount column view"
-                >
-                  Show Disc as: <strong>{showDiscountAsAmount ? "Amount" : "%"}</strong>
-                </button>
-                {!bill.isCancelled && can("bills", "write") && (
-                  <button
-                    onClick={() => setIsEditing(true)}
-                    className="bg-blue-500 hover:bg-blue-600 text-white font-bold px-4 py-2 rounded-xl text-xs shadow-md transition-all flex items-center gap-1.5"
-                  >
-                    <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" />
-                    </svg>
-                    Edit Bill
-                  </button>
-                )}
-                <button
-                  onClick={() => downloadPdf(createPdfBytes, getInvoiceFileName(bill))}
-                  className="bg-purple-600 hover:bg-purple-700 text-white font-bold px-3.5 py-2 rounded-xl text-xs shadow-md transition-all flex items-center gap-1"
-                >
-                  Download PDF
-                </button>
-                <button
-                  onClick={() => openPdf(createPdfBytes)}
-                  className="bg-indigo-600 hover:bg-indigo-700 text-white font-bold px-3.5 py-2 rounded-xl text-xs shadow-md transition-all flex items-center gap-1"
-                >
-                  Print PDF
-                </button>
-                {bill.isCancelled || !can("cancelInvoices", "write") ? null : confirmingCancel ? (
-                  <div className="flex items-center gap-1">
-                    <button
-                      onClick={cancelInvoice}
-                      disabled={isBusy}
-                      className="bg-red-600 hover:bg-red-700 text-white font-bold px-3 py-2 rounded-xl text-xs shadow-md"
-                    >
-                      {isBusy ? "Cancelling..." : "Yes, cancel invoice"}
-                    </button>
-                    <button
-                      onClick={() => setConfirmingCancel(false)}
-                      disabled={isBusy}
-                      className="bg-gray-200 text-gray-800 font-bold px-2.5 py-2 rounded-xl text-xs"
-                    >
-                      Keep
-                    </button>
-                  </div>
-                ) : (
-                  <button
-                    onClick={() => setConfirmingCancel(true)}
-                    title="Returns the stock and leaves the bill out of sales. The invoice number stays used."
-                    className="bg-red-600/80 hover:bg-red-600 text-white font-bold px-3 py-2 rounded-xl text-xs transition-all"
-                  >
-                    Cancel Invoice
-                  </button>
-                )}
-              </>
-            ) : (
-              <>
-                <button
-                  onClick={saveBill}
-                  disabled={isBusy}
-                  className="disabled:opacity-60 disabled:cursor-not-allowed bg-emerald-500 hover:bg-emerald-600 text-white font-extrabold px-5 py-2 rounded-xl text-xs shadow-lg transition-all flex items-center gap-1.5"
-                >
-                  <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.5" d="M5 13l4 4L19 7" />
-                  </svg>
-                  {isBusy ? "Saving..." : "Save Changes"}
-                </button>
-                <button
-                  onClick={() => {
-                    setIsEditing(false)
-                    fetchBill()
-                  }}
-                  disabled={isBusy}
-                  className="bg-white/20 hover:bg-white/30 text-white font-bold px-4 py-2 rounded-xl text-xs backdrop-blur-md transition-all"
-                >
-                  Discard Changes
-                </button>
-              </>
-            )}
-          </div>
-        </div>
-      </div>
+    <PageLayout>
+      <BillHeader bill={bill} total={total} isEditing={isEditing} onBack={goBack}>
+        {isEditing ? (
+          <EditButtons isSaving={isSaving} onSave={saveBill} onDiscard={discardChanges} />
+        ) : (
+          <ViewButtons
+            bill={bill}
+            products={formData.products}
+            showDiscountAsAmount={showDiscountAsAmount}
+            onToggleDiscount={() => setShowDiscountAsAmount(!showDiscountAsAmount)}
+            onEdit={() => setIsEditing(true)}
+            onCancelled={fetchBill}
+          />
+        )}
+      </BillHeader>
 
       {bill.isCancelled && (
         <div className="mb-6 rounded-2xl border border-red-200 bg-red-50 p-4 text-sm font-semibold text-red-800">
@@ -324,189 +143,39 @@ function ViewBill() {
         </div>
       )}
 
-      {/* Bill Header Info Cards */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mb-6">
-        {/* Party / Client Info */}
-        <div className="bg-white rounded-2xl shadow-md border border-slate-200/80 p-5">
-          <label className="block text-gray-800 font-semibold text-sm mb-3 flex items-center gap-2">
-            <svg className="w-4 h-4 text-blue-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" />
-            </svg>
-            Party Information
-          </label>
-          {isEditing ? (
-            <div className="relative">
-              <ClientPicker
-                clients={clients}
-                onSelect={(client) => {
-                  changeBill({
-                    clientId: client._id,
-                    clientName: client.clientName,
-                    clientAddress: client.clientAddress,
-                  })
-                  editor.offerClientPrices(client)
-                }}
-                placeholder="Search client by name or phone..."
-                inputClassName="w-full pl-3 pr-4 py-2.5 bg-slate-50 border border-gray-300 rounded-xl focus:ring-2 focus:ring-blue-500 text-sm"
-              />
-              {editedBill.clientId && (
-                <div className="mt-3 p-3 bg-blue-50/60 border border-blue-100 rounded-xl">
-                  <div className="font-bold text-gray-900 text-base">{editedBill.clientName}</div>
-                  <div className="text-xs text-gray-600 mt-1">
-                    <span>Address: {editedBill.clientAddress || "N/A"}</span>
-                  </div>
-                </div>
-              )}
-            </div>
-          ) : (
-            <div className="p-3.5 bg-slate-50 border border-slate-100 rounded-xl">
-              <div className="font-bold text-gray-900 text-base">{bill.clientName}</div>
-              {activeClient && (
-                <div className="text-xs text-gray-600 mt-1.5 space-y-1">
-                  <div>📞 <strong>Phone:</strong> {activeClient.clientNumber}</div>
-                  <div>📍 <strong>Address:</strong> {activeClient.clientAddress}</div>
-                  <div>
-                    <span className={`inline-flex text-[11px] font-semibold px-2 py-0.5 rounded-full mt-1 ${
-                      activeClient.isFiler ? "bg-green-100 text-green-800" : "bg-amber-100 text-amber-800"
-                    }`}>
-                      {activeClient.isFiler ? `Filer (NTN: ${activeClient.ntnNumber})` : "Non-Filer"}
-                    </span>
-                  </div>
-                </div>
-              )}
-            </div>
-          )}
-        </div>
-
-        {/* Date & Officer / Salesman Info */}
-        <div className="bg-white rounded-2xl shadow-md border border-slate-200/80 p-5 space-y-4">
-          <div>
-            <label className="block text-gray-800 font-semibold text-sm mb-2 flex items-center gap-2">
-              <svg className="w-4 h-4 text-blue-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
-              </svg>
-              Invoice Date
-            </label>
-            {isEditing ? (
-              <input
-                type="date"
-                value={configService.formatIsoDate(editedBill.billDate)}
-                onChange={(event) => changeBill({ billDate: event.target.value })}
-                className="w-full p-2.5 bg-slate-50 border border-gray-300 rounded-xl text-sm font-medium focus:ring-2 focus:ring-blue-500"
-              />
-            ) : (
-              <div className="p-2.5 bg-slate-50 border border-slate-100 rounded-xl text-sm font-semibold text-gray-800">
-                {configService.formatDate(bill.billDate)}
-              </div>
-            )}
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            {/* Field Officer Picker/Display */}
-            <div>
-              <label className="block text-gray-700 text-xs font-bold uppercase tracking-wider mb-1">Field Officer</label>
-              {isEditing ? (
-                <div>
-                  <PersonPicker
-                    people={fieldOfficers}
-                    onSelect={(person) => changeBill({ fieldOfficerId: person._id, fieldOfficerName: person.name })}
-                    placeholder="Search officer..."
-                    inputClassName="w-full p-2 bg-slate-50 border border-gray-300 rounded-xl text-xs"
-                    listClassName="mt-1 rounded-xl max-h-48"
-                    itemClassName="p-2"
-                    color="indigo"
-                  />
-                  {(editedBill.fieldOfficerId || editedBill.fieldOfficerName) && (
-                    <div className="mt-2 p-3 bg-indigo-50/50 border border-indigo-100 rounded-xl">
-                      <div className="font-bold text-gray-900 text-sm">
-                        {editedFieldOfficerName}
-                      </div>
-                      {editedFieldOfficerPhone && (
-                        <div className="text-xs text-gray-600 mt-0.5">
-                          📞 {editedFieldOfficerPhone}
-                        </div>
-                      )}
-                    </div>
-                  )}
-                </div>
-              ) : (
-                <div className="p-2.5 bg-slate-50 border border-slate-100 rounded-xl text-xs font-semibold text-gray-800">
-                  {fieldOfficer?.name || bill.fieldOfficerName || "Not specified"}
-                </div>
-              )}
-            </div>
-
-            {/* Salesman Picker/Display */}
-            <div>
-              <label className="block text-gray-700 text-xs font-bold uppercase tracking-wider mb-1">Salesman</label>
-              {isEditing ? (
-                <div>
-                  <PersonPicker
-                    people={salesmen}
-                    onSelect={(person) => changeBill({ salesmanId: person._id, salesmanName: person.name })}
-                    placeholder="Search salesman..."
-                    inputClassName="w-full p-2 bg-slate-50 border border-gray-300 rounded-xl text-xs"
-                    listClassName="mt-1 rounded-xl max-h-48"
-                    itemClassName="p-2"
-                    color="emerald"
-                  />
-                  {(editedBill.salesmanId || editedBill.salesmanName) && (
-                    <div className="mt-2 p-3 bg-emerald-50/50 border border-emerald-100 rounded-xl">
-                      <div className="font-bold text-gray-900 text-sm">
-                        {editedSalesmanName}
-                      </div>
-                      {editedSalesmanPhone && (
-                        <div className="text-xs text-gray-600 mt-0.5">
-                          📞 {editedSalesmanPhone}
-                        </div>
-                      )}
-                    </div>
-                  )}
-                </div>
-              ) : (
-                <div className="p-2.5 bg-slate-50 border border-slate-100 rounded-xl text-xs font-semibold text-gray-800">
-                  {salesman?.name || bill.salesmanName || "Not specified"}
-                </div>
-              )}
-            </div>
-          </div>
-        </div>
+        {isEditing ? (
+          <>
+            <PartyForm
+              bill={editedBill}
+              clients={formData.clients}
+              onSelect={(client) => {
+                changeBill({ clientId: client._id, clientName: client.clientName, clientAddress: client.clientAddress })
+                editor.offerClientPrices(client)
+              }}
+            />
+            <DetailsForm bill={editedBill} fieldOfficers={formData.fieldOfficers} salesmen={formData.salesmen} onChange={changeBill} />
+          </>
+        ) : (
+          <>
+            <PartyCard bill={bill} client={findById(formData.clients, bill.clientId)} />
+            <DetailsCard bill={bill} fieldOfficers={formData.fieldOfficers} salesmen={formData.salesmen} />
+          </>
+        )}
       </div>
 
-      {/* Bill Items Section Container */}
-      <div className="bg-white rounded-2xl shadow-md border border-slate-200/80 p-6 mb-8">
-        <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-6 pb-4 border-b border-gray-100">
-          <div className="flex items-center gap-3">
-            <h2 className="text-xl font-bold text-gray-900">Products in Bill</h2>
-            <span className="px-3 py-1 bg-blue-50 text-blue-700 text-xs font-bold rounded-full border border-blue-200">
-              {items.length} { items.length === 1 ? "product" : "products" }
-            </span>
-            {isEditing && <ClearListButton itemCount={items.length} onClear={editor.clearItems} />}
-          </div>
-
-          {/* Action button in edit mode to trigger product modal */}
-          {isEditing && (
-            <button
-              type="button"
-              onClick={openProductWindow}
-              className="flex items-center gap-2 bg-gradient-to-r from-blue-600 to-blue-700 hover:from-blue-700 hover:to-blue-800 text-white font-semibold px-5 py-2.5 rounded-xl shadow-md hover:shadow-lg transition-all transform hover:-translate-y-0.5 active:translate-y-0"
-            >
-              <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.5" d="M12 4v16m8-8H4" />
-              </svg>
-              Add Product to Bill
-            </button>
-          )}
-        </div>
-
-        {/* Table of Bill Items */}
+      <BillItemsCard
+        countText={`${items.length} ${items.length === 1 ? "product" : "products"}`}
+        itemCount={items.length}
+        onAdd={isEditing ? openProductWindow : undefined}
+        onClear={editor.clearItems}
+      >
         <BillItemsTable
           items={items}
           showDiscountAsAmount={!isEditing && showDiscountAsAmount}
           onEdit={isEditing ? editor.editItem : undefined}
           onRemove={isEditing ? editor.removeItem : undefined}
         />
-
         <div className="mt-6 flex justify-between items-center">
           <div>
             {isEditing && (
@@ -515,21 +184,17 @@ function ViewBill() {
                 onClick={openProductWindow}
                 className="inline-flex items-center gap-2 bg-blue-600 hover:bg-blue-700 text-white font-semibold text-sm px-4 py-2.5 rounded-xl shadow-md transition-all"
               >
-                <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 4v16m8-8H4" />
-                </svg>
+                <Icon name="plus" className="w-4 h-4" />
                 Add Another Item
               </button>
             )}
           </div>
           <div className="text-right">
             <span className="text-xs uppercase font-bold text-gray-400">Invoice Total</span>
-            <div className="text-2xl font-black text-gray-900">
-              PKR {displayBillTotal.toLocaleString("en-PK", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-            </div>
+            <div className="text-2xl font-black text-gray-900">{formatMoney(total)}</div>
           </div>
         </div>
-      </div>
+      </BillItemsCard>
 
       {!isEditing && activity.length > 0 && (
         <div className="mt-6 bg-white rounded-2xl shadow-md border border-slate-200/80 p-5">
@@ -539,8 +204,247 @@ function ViewBill() {
       )}
 
       {editor.isOpen && <BillItemModal editor={editor} clientName={editedBill.clientName} />}
+    </PageLayout>
+  )
+}
+
+function BillNotFound() {
+  const navigate = useNavigate()
+  return (
+    <div className="p-12 text-center">
+      <h2 className="text-xl font-bold text-gray-800">Bill Not Found</h2>
+      <p className="text-sm text-gray-500 mt-1">The requested bill does not exist or was deleted.</p>
+      <button onClick={() => navigate("/bills")} className="mt-4 bg-blue-600 text-white px-4 py-2 rounded-xl text-sm font-semibold">
+        Return to Bill History
+      </button>
     </div>
   )
 }
 
-export default ViewBill
+const statusClass = "px-2.5 py-0.5 font-black text-xs uppercase rounded-full shadow-sm"
+
+/** The blue bar with the invoice number, the total and, as children, the buttons */
+function BillHeader({ bill, total, isEditing, onBack, children }) {
+  return (
+    <div className="mb-6 bg-gradient-to-r from-blue-700 via-blue-800 to-indigo-900 rounded-2xl shadow-xl p-6 text-white flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
+      <div className="flex items-center gap-3">
+        <button
+          onClick={onBack}
+          className="p-2.5 bg-white/10 hover:bg-white/20 text-white rounded-xl backdrop-blur-md border border-white/15 transition-all"
+          title="Back to History"
+        >
+          <Icon name="arrow-left" className="w-5 h-5" strokeWidth="2.5" />
+        </button>
+        <div>
+          <div className="flex items-center gap-2">
+            <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight">Bill #{getInvoiceNumber(bill)}</h1>
+            {isEditing && <span className={`${statusClass} bg-amber-400 text-amber-950`}>EDIT MODE</span>}
+            {bill.isCancelled && <span className={`${statusClass} bg-red-500 text-white`}>Cancelled</span>}
+          </div>
+          <p className="text-blue-200 text-sm mt-0.5">Issued on: {configService.formatDate(bill.billDate)}</p>
+        </div>
+      </div>
+
+      <div className="flex flex-wrap items-center gap-3 w-full md:w-auto justify-between md:justify-end">
+        <div className="flex items-center gap-2 bg-white/10 backdrop-blur-md px-3.5 py-2 rounded-xl border border-white/15">
+          <span className="text-xs uppercase tracking-wider text-blue-200 font-semibold">Bill Total:</span>
+          <span className="text-lg font-extrabold text-white">{formatMoney(total)}</span>
+        </div>
+        <div className="flex items-center gap-2">{children}</div>
+      </div>
+    </div>
+  )
+}
+
+const pdfButtonClass = "text-white font-bold px-3.5 py-2 rounded-xl text-xs shadow-md transition-all flex items-center gap-1"
+
+function ViewButtons({ bill, products, showDiscountAsAmount, onToggleDiscount, onEdit, onCancelled }) {
+  const { can } = useSession()
+  const createPdfBytes = () => createInvoicePdf(bill, { products, showDiscountAsAmount })
+
+  return (
+    <>
+      <button
+        onClick={onToggleDiscount}
+        className="bg-white/10 hover:bg-white/20 text-white px-3 py-2 rounded-xl text-xs font-semibold backdrop-blur-md border border-white/15 transition-all"
+        title="Toggle discount column view"
+      >
+        Show Disc as: <strong>{showDiscountAsAmount ? "Amount" : "%"}</strong>
+      </button>
+      {!bill.isCancelled && can("bills", "write") && (
+        <button
+          onClick={onEdit}
+          className="bg-blue-500 hover:bg-blue-600 text-white font-bold px-4 py-2 rounded-xl text-xs shadow-md transition-all flex items-center gap-1.5"
+        >
+          <Icon name="edit" className="w-4 h-4" />
+          Edit Bill
+        </button>
+      )}
+      <button
+        onClick={() => downloadPdf(createPdfBytes, getInvoiceFileName(bill))}
+        className={`${pdfButtonClass} bg-purple-600 hover:bg-purple-700`}
+      >
+        Download PDF
+      </button>
+      <button onClick={() => openPdf(createPdfBytes)} className={`${pdfButtonClass} bg-indigo-600 hover:bg-indigo-700`}>
+        Print PDF
+      </button>
+      <CancelInvoiceButton bill={bill} look="header" onCancelled={onCancelled} />
+    </>
+  )
+}
+
+function EditButtons({ isSaving, onSave, onDiscard }) {
+  return (
+    <>
+      <button
+        onClick={onSave}
+        disabled={isSaving}
+        className="disabled:opacity-60 disabled:cursor-not-allowed bg-emerald-500 hover:bg-emerald-600 text-white font-extrabold px-5 py-2 rounded-xl text-xs shadow-lg transition-all flex items-center gap-1.5"
+      >
+        <Icon name="check" className="w-4 h-4" strokeWidth="2.5" />
+        {isSaving ? "Saving..." : "Save Changes"}
+      </button>
+      <button
+        onClick={onDiscard}
+        disabled={isSaving}
+        className="bg-white/20 hover:bg-white/30 text-white font-bold px-4 py-2 rounded-xl text-xs backdrop-blur-md transition-all"
+      >
+        Discard Changes
+      </button>
+    </>
+  )
+}
+
+function PartyLayout({ children }) {
+  return (
+    <div className="bg-white rounded-2xl shadow-md border border-slate-200/80 p-5">
+      <h2 className="text-gray-800 font-semibold text-sm mb-3 flex items-center gap-2">
+        <Icon name="person" className="w-4 h-4 text-blue-600" />
+        Party Information
+      </h2>
+      {children}
+    </div>
+  )
+}
+
+function PartyCard({ bill, client }) {
+  return (
+    <PartyLayout>
+      <div className="p-3.5 bg-slate-50 border border-slate-100 rounded-xl">
+        <div className="font-bold text-gray-900 text-base">{bill.clientName}</div>
+        {client && (
+          <div className="text-xs text-gray-600 mt-1.5 space-y-1">
+            <div>📞 <strong>Phone:</strong> {client.clientNumber}</div>
+            <div>📍 <strong>Address:</strong> {client.clientAddress}</div>
+            <div>
+              <FilerBadge client={client} className="text-[11px] px-2 mt-1" />
+            </div>
+          </div>
+        )}
+      </div>
+    </PartyLayout>
+  )
+}
+
+function PartyForm({ bill, clients, onSelect }) {
+  return (
+    <PartyLayout>
+      <ClientPicker
+        clients={clients}
+        onSelect={onSelect}
+        placeholder="Search client by name or phone..."
+        inputClassName="w-full pl-3 pr-4 py-2.5 bg-slate-50 border border-gray-300 rounded-xl focus:ring-2 focus:ring-blue-500 text-sm"
+      />
+      {bill.clientId && (
+        <div className="mt-3 p-3 bg-blue-50/60 border border-blue-100 rounded-xl">
+          <div className="font-bold text-gray-900 text-base">{bill.clientName}</div>
+          <div className="text-xs text-gray-600 mt-1">Address: {bill.clientAddress || "N/A"}</div>
+        </div>
+      )}
+    </PartyLayout>
+  )
+}
+
+function DetailsLayout({ date, fieldOfficer, salesman }) {
+  const labelClass = "block text-gray-700 text-xs font-bold uppercase tracking-wider mb-1"
+  return (
+    <div className="bg-white rounded-2xl shadow-md border border-slate-200/80 p-5 space-y-4">
+      <div>
+        <h2 className="text-gray-800 font-semibold text-sm mb-2 flex items-center gap-2">
+          <Icon name="calendar" className="w-4 h-4 text-blue-600" />
+          Invoice Date
+        </h2>
+        {date}
+      </div>
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        <div>
+          <h3 className={labelClass}>Field Officer</h3>
+          {fieldOfficer}
+        </div>
+        <div>
+          <h3 className={labelClass}>Salesman</h3>
+          {salesman}
+        </div>
+      </div>
+    </div>
+  )
+}
+
+function DetailsCard({ bill, fieldOfficers, salesmen }) {
+  const boxClass = "p-2.5 bg-slate-50 border border-slate-100 rounded-xl font-semibold text-gray-800"
+  const renderPerson = (person, savedName) => (
+    <div className={`${boxClass} text-xs`}>{person?.name || savedName || "Not specified"}</div>
+  )
+  return (
+    <DetailsLayout
+      date={<div className={`${boxClass} text-sm`}>{configService.formatDate(bill.billDate)}</div>}
+      fieldOfficer={renderPerson(findById(fieldOfficers, bill.fieldOfficerId), bill.fieldOfficerName)}
+      salesman={renderPerson(findById(salesmen, bill.salesmanId), bill.salesmanName)}
+    />
+  )
+}
+
+function DetailsForm({ bill, fieldOfficers, salesmen, onChange }) {
+  const pickerProps = {
+    inputClassName: "w-full p-2 bg-slate-50 border border-gray-300 rounded-xl text-xs",
+    listClassName: "mt-1 rounded-xl max-h-48",
+    itemClassName: "p-2",
+  }
+  // Someone who was deleted is still known by the name on the bill
+  const getSelected = (people, id, savedName, fallbackName) =>
+    id || savedName ? findById(people, id) || { name: savedName || fallbackName } : null
+
+  return (
+    <DetailsLayout
+      date={
+        <input
+          type="date"
+          value={configService.formatIsoDate(bill.billDate)}
+          onChange={(event) => onChange({ billDate: event.target.value })}
+          className="w-full p-2.5 bg-slate-50 border border-gray-300 rounded-xl text-sm font-medium focus:ring-2 focus:ring-blue-500"
+        />
+      }
+      fieldOfficer={
+        <PersonField
+          people={fieldOfficers}
+          selected={getSelected(fieldOfficers, bill.fieldOfficerId, bill.fieldOfficerName, "Selected officer")}
+          onSelect={(person) => onChange({ fieldOfficerId: person._id, fieldOfficerName: person.name })}
+          placeholder="Search officer..."
+          color="indigo"
+          {...pickerProps}
+        />
+      }
+      salesman={
+        <PersonField
+          people={salesmen}
+          selected={getSelected(salesmen, bill.salesmanId, bill.salesmanName, "Selected salesman")}
+          onSelect={(person) => onChange({ salesmanId: person._id, salesmanName: person.name })}
+          placeholder="Search salesman..."
+          color="emerald"
+          {...pickerProps}
+        />
+      }
+    />
+  )
+}

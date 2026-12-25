@@ -131,14 +131,13 @@ export function createDailyReportData({ groups, companyInfo, dateFilter }) {
 
 /** Reports with one row for each sold item. details are the values that only this report has. */
 export function createSalesReportData({ sales, details, companyInfo, dateFilter }) {
-  const getAmount = (sale) => sale.total ?? sale.amount ?? 0
   return {
     fields: {
       ...getReportFields(companyInfo, dateFilter),
       ...Object.fromEntries(Object.entries(details).map(([key, value]) => [key, oneLine(value)])),
       recordCount: sales.length,
       totalQuantity: sales.reduce((sum, sale) => sum + sale.quantity, 0),
-      totalAmount: formatAmount(sales.reduce((sum, sale) => sum + getAmount(sale), 0)),
+      totalAmount: formatAmount(sales.reduce((sum, sale) => sum + sale.total, 0)),
     },
     rows: sales.map((sale) => ({
       type: "item",
@@ -155,7 +154,7 @@ export function createSalesReportData({ sales, details, companyInfo, dateFilter 
         regularDiscount: `${sale.discount || 0}%`,
         extraDiscount: `${sale.extraDiscount || 0}%`,
         bonus: sale.isBonus ? sale.quantity : "-",
-        amount: sale.isBonus ? "Free" : formatAmount(getAmount(sale)),
+        amount: sale.isBonus ? "Free" : formatAmount(sale.total),
       },
     })),
   }

@@ -78,6 +78,23 @@ test("company report: everything sold of a company", async () => {
   await checkPdfs()
 })
 
+test("View opens the bill from every report", async () => {
+  const checkView = async (row) => {
+    await row.getByRole("link", { name: "View" }).click()
+    await page.getByRole("heading", { name: /^Bill #\d+/ }).waitFor()
+    await page.getByTitle("Back to History").click()
+    await generate() // the filters are still there
+  }
+  await checkView(app.row("Tablet").first())
+  await app.button("Item Company Report").click()
+  await generate()
+  await checkView(app.row("Sara Mart").first())
+  await app.button("Item Report").click()
+  await generate()
+  await checkView(app.row("Ali Store").first())
+  await app.row("Ali Store").first().waitFor()
+})
+
 test("a user without profit access gets the report without profit", async () => {
   const reader = await app.addUser("reader", { reports: "read" })
   await app.logIn(reader)

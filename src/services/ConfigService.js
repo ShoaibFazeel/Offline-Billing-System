@@ -1,138 +1,61 @@
-// Config Service to manage application-wide settings
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/
+
+const toDate = (value) => (value instanceof Date ? value : new Date(value || NaN))
+
+export const getLocalTimeZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC"
+
+/** How dates and times are shown everywhere in the app */
 class ConfigService {
-    constructor() {
-        const localTz = typeof Intl !== "undefined" ? Intl.DateTimeFormat().resolvedOptions().timeZone : "UTC";
-        this.config = {
-            locale: "en-GB",
-            timezone: localTz || "UTC",
-        }
-        this.initialized = false
-        this.initializationPromise = null
+  config = { locale: "en-GB", timezone: getLocalTimeZone() }
+
+  /** Called once, before the first screen is shown */
+  async init() {
+    try {
+      this.config = await window.api.getAppConfig()
+    } catch (error) {
+      console.error("Error loading the application settings, using the default ones:", error)
     }
+  }
 
-    async init() {
-        if (this.initialized) return
-        if (this.initializationPromise) return this.initializationPromise
+  getConfig() {
+    return this.config
+  }
 
-        this.initializationPromise = (async () => {
-            try {
-                if (window.api && window.api.getAppConfig) {
-                    const config = await window.api.getAppConfig()
-                    if (config) {
-                        const localTz = typeof Intl !== "undefined" ? Intl.DateTimeFormat().resolvedOptions().timeZone : "UTC";
-                        this.config = {
-                            ...this.config,
-                            locale: config.locale || "en-GB",
-                            timezone: config.timezone || localTz || "UTC",
-                        }
-                    }
-                }
-                this.initialized = true
-            } catch (error) {
-                console.error("Error initializing ConfigService:", error)
-                // Fallback to defaults
-                this.initialized = true
-            } finally {
-                this.initializationPromise = null
-            }
-        })()
+  async updateConfig(config) {
+    await window.api.updateAppConfig(config)
+    this.config = config
+  }
 
-        return this.initializationPromise
-    }
+  /** YYYY-MM-DD, or nothing for a value that is not a date */
+  formatIsoDate(value) {
+    const text = typeof value === "string" ? value.trim() : ""
+    if (ISO_DATE.test(text)) return text
+    const date = toDate(value)
+    if (Number.isNaN(date.getTime())) return ""
+    return new Intl.DateTimeFormat("en-CA", { timeZone: this.config.timezone }).format(date)
+  }
 
-    async getConfig() {
-        if (!this.initialized) {
-            await this.init()
-        }
-        return this.config
-    }
+  getTodayIsoDate() {
+    return this.formatIsoDate(new Date())
+  }
 
-    async updateConfig(newConfig) {
-        try {
-            if (window.api && window.api.updateAppConfig) {
-                await window.api.updateAppConfig(newConfig)
-                this.config = { ...this.config, ...newConfig }
-                return true
-            }
-        } catch (error) {
-            console.error("Error updating config:", error)
-            return false
-        }
-    }
+  /** options are those of Intl.DateTimeFormat */
+  formatDate(value, options) {
+    const text = typeof value === "string" ? value.trim() : ""
+    // A date without a time is the same day in every time zone
+    const isWholeDay = ISO_DATE.test(text)
+    const date = isWholeDay ? new Date(`${text}T12:00:00.000Z`) : toDate(value)
+    if (Number.isNaN(date.getTime())) return "No date"
+    return date.toLocaleDateString(this.config.locale, { ...options, timeZone: isWholeDay ? "UTC" : this.config.timezone })
+  }
 
-    getLocale() {
-        return this.config.locale
-    }
-
-    getTimezone() {
-        return this.config.timezone
-    }
-
-    getDateOptions(extraOptions = {}) {
-        return {
-            timeZone: this.config.timezone,
-            ...extraOptions,
-        }
-    }
-
-    formatIsoDate(date) {
-        try {
-            if (!date) return ""
-            if (typeof date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(date.trim())) {
-                return date.trim()
-            }
-            const d = date instanceof Date ? date : new Date(date)
-            if (Number.isNaN(d.getTime())) return ""
-            return new Intl.DateTimeFormat("en-CA", { timeZone: this.config.timezone }).format(d)
-        } catch (error) {
-            console.error("Error formatting ISO date:", error)
-            return ""
-        }
-    }
-
-    getTodayIsoDate() {
-        return this.formatIsoDate(new Date())
-    }
-
-    formatDate(date, extraOptions = {}) {
-        try {
-            if (typeof date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(date.trim())) {
-                const dateValue = new Date(`${date.trim()}T12:00:00.000Z`)
-                if (Number.isNaN(dateValue.getTime())) return "No date"
-                return dateValue.toLocaleDateString(this.config.locale, {
-                    ...this.getDateOptions(extraOptions),
-                    timeZone: "UTC",
-                })
-            }
-            const d = date instanceof Date ? date : new Date(date || NaN)
-            if (Number.isNaN(d.getTime())) return "No date"
-            return d.toLocaleDateString(this.config.locale, this.getDateOptions(extraOptions))
-        } catch (error) {
-            console.error("Error formatting date:", error)
-            return "Invalid Date"
-        }
-    }
-
-    formatTime(date, extraOptions = {}) {
-        try {
-            const d = date instanceof Date ? date : new Date(date)
-            const options = this.getDateOptions(extraOptions)
-            let timeStr = d.toLocaleTimeString(this.config.locale, options)
-
-            // If this is a 12-hour clock (either explicitly requested or resolved by default)
-            const is12Hour = options.hour12 === true ||
-                             (new Intl.DateTimeFormat(this.config.locale, { hour: 'numeric', ...options }).resolvedOptions().hour12 === true);
-
-            if (is12Hour) {
-                // Replace leading 0: or 00: (or preceded by space) with 12:
-                timeStr = timeStr.replace(/(^|[\s])00?(:)/g, (match, p1, p2) => p1 + "12" + p2)
-            }
-            return timeStr
-        } catch (error) {
-            console.error("Error formatting time:", error)
-            return "Invalid Time"
-        }
-    }
+  formatTime(value, options) {
+    const { locale, timezone: timeZone } = this.config
+    const time = toDate(value).toLocaleTimeString(locale, { ...options, timeZone })
+    const { hour12 } = new Intl.DateTimeFormat(locale, { hour: "numeric", ...options, timeZone }).resolvedOptions()
+    // Some languages write noon and midnight as 0:15 on a 12-hour clock
+    return hour12 ? time.replace(/(^|\s)00?:/g, "$112:") : time
+  }
 }
 
 const configService = new ConfigService()

@@ -7,7 +7,7 @@ const Database = require("better-sqlite3")
 const { ACCESS_RULES } = require("../services/accessRules.cjs")
 const { createAccounts } = require("../services/Accounts.cjs")
 const { createActivityLog } = require("../services/ActivityLog.cjs")
-const { createSchema } = require("../services/BillStore.cjs")
+const { createSchema } = require("../services/Database.cjs")
 const { KINDS } = require("../services/RecordImporter.cjs")
 const { PERMISSIONS, FULL_ACCESS, normalizePermissions } = require("../services/permissions.cjs")
 

@@ -1,6 +1,8 @@
-const { ensureItemsHaveIds, generateId } = require("./BillStore.cjs")
+const { randomUUID } = require("crypto")
+const { ensureItemsHaveIds } = require("./BillStore.cjs")
 const { completeItems, toNumber } = require("./billRules.cjs")
 const { toBillDate, toIsoDate } = require("./billDates.cjs")
+const { createSettingsStore } = require("./SettingsStore.cjs")
 
 const text = (value) => (value === null || value === undefined ? "" : String(value))
 
@@ -76,7 +78,7 @@ function readRecords(kind, records) {
     if (!record || typeof record !== "object" || !identify(record)) {
       throw new Error(`This file does not contain ${label}. Nothing was changed.`)
     }
-    const row = { _id: text(record._id || (kind === "bills" ? record.billId : "")) || generateId(), ...read(record) }
+    const row = { _id: text(record._id || (kind === "bills" ? record.billId : "")) || randomUUID(), ...read(record) }
     if (ids.has(row._id)) throw new Error(`This file has the same record twice (${row._id}). Nothing was changed.`)
     ids.add(row._id)
     return row
@@ -127,7 +129,7 @@ function importAllData(db, data) {
     )
     for (const history of data.clientProducts || getClientPrices(rowsByKind.bills)) {
       insertHistory.run({
-        _id: text(history._id) || generateId(),
+        _id: text(history._id) || randomUUID(),
         clientId: text(history.clientId),
         productId: text(history.productId),
         rate: toNumber(history.rate),
@@ -137,10 +139,9 @@ function importAllData(db, data) {
       })
     }
 
-    const insertSetting = db.prepare("INSERT OR REPLACE INTO settings(type,data) VALUES(?,?)")
-    for (const [key, value] of [["company-info", data.companyInfo], ["app-config", data.appConfig]]) {
-      if (value !== undefined) insertSetting.run(key, JSON.stringify(value))
-    }
+    const settings = createSettingsStore(db)
+    if (data.companyInfo !== undefined) settings.saveCompanyInfo(data.companyInfo)
+    if (data.appConfig !== undefined) settings.saveAppConfig(data.appConfig)
   })()
 }
 

@@ -1,111 +1,16 @@
 const { randomUUID } = require("crypto")
 const { toIsoDate, toBillDate, getBillCalendarDate } = require("./billDates.cjs")
 const { calculateBillTotal, calculateItemTotal, completeItems, findBillProblem } = require("./billRules.cjs")
+const { createQueries } = require("./Database.cjs")
+const { createSettingsStore } = require("./SettingsStore.cjs")
 
-function generateId() {
-  return randomUUID()
-}
+const LAST_BILL_NUMBER = "last-bill-number"
+// Older bills were saved without these details
+const PRODUCT_DETAILS = ["companyName", "containerSize", "batchNumber", "codeNumber"]
 
 function ensureItemsHaveIds(items) {
   if (!Array.isArray(items)) return []
-  return items.map((item) => ({ ...item, _id: item._id || `item_${generateId()}` }))
-}
-
-/** Create all tables and indexes, and add columns that older databases don't have yet */
-function createSchema(db) {
-  db.exec(`
-    CREATE TABLE IF NOT EXISTS products (
-      _id TEXT PRIMARY KEY,
-      productName TEXT NOT NULL,
-      productPrice REAL DEFAULT 0,
-      purchasePrice REAL DEFAULT 0,
-      quantity INTEGER DEFAULT 0,
-      hasInfiniteQuantity INTEGER DEFAULT 1,
-      companyName TEXT DEFAULT '',
-      containerSize TEXT DEFAULT '',
-      batchNumber TEXT DEFAULT '',
-      codeNumber TEXT DEFAULT ''
-    );
-    CREATE INDEX IF NOT EXISTS idx_products_name ON products(productName);
-
-    CREATE TABLE IF NOT EXISTS clients (
-      _id TEXT PRIMARY KEY,
-      clientName TEXT NOT NULL,
-      clientNumber TEXT DEFAULT '',
-      clientAddress TEXT DEFAULT '',
-      isFiler INTEGER DEFAULT 0,
-      ntnNumber TEXT DEFAULT ''
-    );
-    CREATE INDEX IF NOT EXISTS idx_clients_name ON clients(clientName);
-
-    CREATE TABLE IF NOT EXISTS field_officers (
-      _id TEXT PRIMARY KEY,
-      name TEXT NOT NULL,
-      phoneNumber TEXT DEFAULT ''
-    );
-    CREATE INDEX IF NOT EXISTS idx_fo_name ON field_officers(name);
-
-    CREATE TABLE IF NOT EXISTS salesmen (
-      _id TEXT PRIMARY KEY,
-      name TEXT NOT NULL,
-      phoneNumber TEXT DEFAULT ''
-    );
-    CREATE INDEX IF NOT EXISTS idx_sm_name ON salesmen(name);
-
-    CREATE TABLE IF NOT EXISTS bills (
-      _id TEXT PRIMARY KEY,
-      billId INTEGER,
-      clientId TEXT DEFAULT '',
-      clientName TEXT DEFAULT '',
-      clientAddress TEXT DEFAULT '',
-      fieldOfficerId TEXT DEFAULT '',
-      salesmanId TEXT DEFAULT '',
-      billDate TEXT DEFAULT '',
-      totalAmount REAL DEFAULT 0,
-      items TEXT DEFAULT '[]',
-      isCancelled INTEGER DEFAULT 0,
-      stockTaken TEXT
-    );
-    CREATE INDEX IF NOT EXISTS idx_bills_date ON bills(billDate);
-    CREATE INDEX IF NOT EXISTS idx_bills_client ON bills(clientId);
-    CREATE INDEX IF NOT EXISTS idx_bills_id ON bills(billId);
-
-    CREATE TABLE IF NOT EXISTS client_products (
-      _id TEXT PRIMARY KEY,
-      clientId TEXT NOT NULL,
-      productId TEXT NOT NULL,
-      rate REAL DEFAULT 0,
-      discount REAL DEFAULT 0,
-      extraDiscount REAL DEFAULT 0,
-      lastUsed TEXT DEFAULT ''
-    );
-    CREATE UNIQUE INDEX IF NOT EXISTS idx_cp_unique ON client_products(clientId, productId);
-
-    CREATE TABLE IF NOT EXISTS settings (
-      type TEXT PRIMARY KEY,
-      data TEXT DEFAULT '{}'
-    );
-  `)
-
-  addMissingColumn(db, "products", "batchNumber", "TEXT DEFAULT ''")
-  addMissingColumn(db, "products", "codeNumber", "TEXT DEFAULT ''")
-  addMissingColumn(db, "bills", "isCancelled", "INTEGER DEFAULT 0")
-  addMissingColumn(db, "bills", "stockTaken", "TEXT")
-  removeCopiedPurchasePrices(db)
-}
-
-/**
- * Versions up to 1.1.2 had no field for the purchase price and stored a copy of the selling price.
- * Done once, so that a purchase price entered later may be equal to the selling price.
- */
-function removeCopiedPurchasePrices(db) {
-  const isFirstRun = db.prepare("INSERT OR IGNORE INTO settings(type,data) VALUES('purchase-prices-checked','{}')").run().changes === 1
-  if (isFirstRun) db.prepare("UPDATE products SET purchasePrice = 0 WHERE purchasePrice = productPrice").run()
-}
-
-function addMissingColumn(db, table, column, definition) {
-  const columns = db.prepare(`PRAGMA table_info(${table})`).all()
-  if (!columns.some(({ name }) => name === column)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`)
+  return items.map((item) => ({ ...item, _id: item._id || `item_${randomUUID()}` }))
 }
 
 /** null when it is missing or damaged, which keeps the rest of a bill readable */
@@ -145,9 +50,8 @@ function parseBill(row) {
  * current user may make a saved bill smaller, which does the same as cancelling part of it.
  */
 function createBillStore(db, { recordActivity = () => {}, canReduceBills = () => true } = {}) {
-  const run = (sql, params = []) => db.prepare(sql).run(...params)
-  const queryAll = (sql, params = []) => db.prepare(sql).all(...params)
-  const queryOne = (sql, params = []) => db.prepare(sql).get(...params) || null
+  const { run, queryAll, queryOne, insertRow, updateRow } = createQueries(db)
+  const settings = createSettingsStore(db)
 
   const findBill = (id) => parseBill(queryOne("SELECT * FROM bills WHERE _id = ?", [id]))
 
@@ -206,7 +110,7 @@ function createBillStore(db, { recordActivity = () => {}, canReduceBills = () =>
         `INSERT INTO client_products(_id,clientId,productId,rate,discount,extraDiscount,lastUsed) VALUES(?,?,?,?,?,?,?)
          ON CONFLICT(clientId, productId) DO UPDATE SET
            rate = excluded.rate, discount = excluded.discount, extraDiscount = excluded.extraDiscount, lastUsed = excluded.lastUsed`,
-        [generateId(), bill.clientId || "", item.productId, item.rate || 0, item.discount || 0, item.extraDiscount || 0, toIsoDate(new Date())]
+        [randomUUID(), bill.clientId || "", item.productId, item.rate || 0, item.discount || 0, item.extraDiscount || 0, toIsoDate(new Date())]
       )
     }
   }
@@ -214,37 +118,36 @@ function createBillStore(db, { recordActivity = () => {}, canReduceBills = () =>
   /** The highest number ever used. Cancelled bills stay in the table and count too. */
   function getLastBillNumber() {
     const highest = Number(queryOne("SELECT MAX(CAST(billId AS INTEGER)) AS maxId FROM bills")?.maxId || 0)
-    return Math.max(highest, Number(queryOne("SELECT data FROM settings WHERE type = 'last-bill-number'")?.data || 0))
+    return Math.max(highest, Number(settings.read(LAST_BILL_NUMBER) || 0))
   }
 
   /** Call before bills are deleted or replaced, so that no invoice number is given out twice */
-  function keepBillNumber() {
-    run("INSERT OR REPLACE INTO settings(type,data) VALUES('last-bill-number',?)", [String(getLastBillNumber())])
-  }
+  const keepBillNumber = () => settings.save(LAST_BILL_NUMBER, getLastBillNumber())
+
+  /** Only after all bills are deleted: the next one gets number 1 */
+  const restartBillNumbers = () => settings.remove(LAST_BILL_NUMBER)
+
+  /** The values of a checked bill that a new and a changed bill store in the same way */
+  const toBillRow = (bill, items, originalBill) => ({
+    clientId: bill.clientId,
+    clientName: bill.clientName || "",
+    clientAddress: bill.clientAddress || "",
+    fieldOfficerId: bill.fieldOfficerId || "",
+    salesmanId: bill.salesmanId || "",
+    billDate: bill.billDate,
+    totalAmount: bill.totalAmount,
+    items: JSON.stringify(items),
+    stockTaken: moveStock(items, originalBill),
+  })
 
   function insertBill(input) {
     const bill = checkBill(input)
     const billId = getLastBillNumber() + 1
     // An imported bill can have this number as its key
-    const _id = findBill(String(billId)) ? generateId() : String(billId)
+    const _id = findBill(String(billId)) ? randomUUID() : String(billId)
     const items = addPurchasePrices(bill.items)
 
-    run(
-      "INSERT INTO bills(_id,billId,clientId,clientName,clientAddress,fieldOfficerId,salesmanId,billDate,totalAmount,items,stockTaken) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
-      [
-        _id,
-        billId,
-        bill.clientId,
-        bill.clientName || "",
-        bill.clientAddress || "",
-        bill.fieldOfficerId || "",
-        bill.salesmanId || "",
-        bill.billDate,
-        bill.totalAmount,
-        JSON.stringify(items),
-        moveStock(items),
-      ]
-    )
+    insertRow("bills", { _id, billId, ...toBillRow(bill, items) })
     rememberClientPrices({ ...bill, items })
     recordActivity(`Created bill #${billId} for ${bill.clientName}, total ${bill.totalAmount.toFixed(2)}`, _id)
     return findBill(_id)
@@ -267,21 +170,7 @@ function createBillStore(db, { recordActivity = () => {}, canReduceBills = () =>
       }
 
       const items = addPurchasePrices(bill.items, originalBill.items)
-      run(
-        "UPDATE bills SET clientId=?,clientName=?,clientAddress=?,fieldOfficerId=?,salesmanId=?,billDate=?,totalAmount=?,items=?,stockTaken=? WHERE _id=?",
-        [
-          bill.clientId,
-          bill.clientName || "",
-          bill.clientAddress || "",
-          bill.fieldOfficerId || "",
-          bill.salesmanId || "",
-          bill.billDate,
-          bill.totalAmount,
-          JSON.stringify(items),
-          moveStock(items, originalBill),
-          originalBill._id,
-        ]
-      )
+      updateRow("bills", originalBill._id, toBillRow(bill, items, originalBill))
       rememberClientPrices({ ...bill, items })
       recordActivity(`Edited bill #${originalBill.billId}: ${describeChanges(originalBill, bill)}`, originalBill._id)
     })()
@@ -301,12 +190,9 @@ function createBillStore(db, { recordActivity = () => {}, canReduceBills = () =>
 
   function getBill(id) {
     const bill = findBill(id)
-    // Older bills were saved without these details, so take them from the inventory
     for (const item of bill?.items || []) {
-      const product = queryOne("SELECT companyName, containerSize, batchNumber, codeNumber FROM products WHERE _id = ?", [item.productId])
-      for (const field of ["companyName", "containerSize", "batchNumber", "codeNumber"]) {
-        item[field] = item[field] || product?.[field] || ""
-      }
+      const product = queryOne(`SELECT ${PRODUCT_DETAILS} FROM products WHERE _id = ?`, [item.productId])
+      for (const field of PRODUCT_DETAILS) item[field] = item[field] || product?.[field] || ""
     }
     return bill
   }
@@ -392,7 +278,10 @@ function createBillStore(db, { recordActivity = () => {}, canReduceBills = () =>
     }
   }
 
-  return { addBills, updateBill, cancelBill, keepBillNumber, getBill, getBills, getLatestBill, getClientProduct, getDashboardStats }
+  return {
+    addBills, updateBill, cancelBill, getBill, getBills, getLatestBill, getClientProduct, getDashboardStats,
+    keepBillNumber, restartBillNumbers,
+  }
 }
 
 function isSmaller(bill, originalBill) {
@@ -417,4 +306,4 @@ function describeChanges(before, after) {
   return changes.join(", ") || "no change to client, date, total or quantities"
 }
 
-module.exports = { createBillStore, createSchema, ensureItemsHaveIds, generateId }
+module.exports = { createBillStore, ensureItemsHaveIds }

@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react"
 import configService from "../services/ConfigService"
 import { getApiErrorMessage } from "../services/apiError"
+import { SectionTitle } from "./PageParts"
 
 const PAGE_SIZE = 50
 
@@ -44,10 +45,11 @@ export default function ActivityLog() {
 
   return (
     <div>
-      <div className="mb-4 pb-4 border-b border-gray-100">
-        <h2 className="text-lg font-extrabold text-gray-900">Activity</h2>
-        <p className="text-xs text-gray-500 mt-1">Logins and changes to bills, products, users and data, with the newest first</p>
-      </div>
+      <SectionTitle
+        className="mb-4"
+        title="Activity"
+        subtitle="Logins and changes to bills, products, users and data, with the newest first"
+      />
       {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
       <ActivityList entries={entries} />
       {hasMore && (

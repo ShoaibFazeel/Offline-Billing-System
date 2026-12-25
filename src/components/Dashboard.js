@@ -1,73 +1,26 @@
-"use client"
-
-import { useState, useEffect, useMemo } from "react"
+import { useState } from "react"
 import { Link } from "react-router-dom"
-import { useDashboardStats } from "../hooks/useLazyData"
+import { useDashboardStats } from "../hooks/useDashboardStats"
 import { useLazyData } from "../hooks/useLazyData"
-import dataService from "../services/DataService"
-import configService from "../services/ConfigService"
-import storageService from "../services/StorageService"
-import { canOpenPage } from "../services/access"
-import PermittedLink from "./PermittedLink"
 import { useSession } from "../hooks/useSession"
+import { canOpenPage } from "../services/access"
+import { getInvoiceNumber, sortByInvoiceNumber } from "../services/billItems"
+import configService from "../services/ConfigService"
+import { formatMoney } from "../services/money"
+import storageService from "../services/StorageService"
+import Icon from "./Icon"
+import { Badge, PageLayout, Spinner, TableHead } from "./PageParts"
+import PermittedLink from "./PermittedLink"
 
-function Dashboard() {
-  const {
-    stats,
-    companyInfo,
-    loading,
-    error,
-    refresh: refreshStats
-  } = useDashboardStats()
+const LOW_STOCK_PAGE_SIZE = 10
 
-  const [lowStockThreshold, setLowStockThreshold] = useState(50)
+const linkClass =
+  "inline-flex items-center gap-1 px-3 py-1.5 bg-blue-50 text-blue-700 hover:bg-blue-100 rounded-xl text-xs font-bold transition-colors"
+const cellClass = "px-5 py-3.5 whitespace-nowrap text-sm"
+const emptyClass = "p-8 text-center bg-slate-50 rounded-xl border border-dashed border-gray-200 text-xs text-gray-500"
 
-  const {
-    data: lowStockProducts,
-    loading: lowStockLoading,
-    total: lowStockTotal,
-    currentPage: lowStockPage,
-    goToPage: goLowStockPage,
-    hasMore: lowStockHasMore
-  } = useLazyData('lowStockProducts', '', 10, { threshold: lowStockThreshold })
-
-  useEffect(() => {
-    dataService.registerRefreshCallback('products', refreshStats)
-    dataService.registerRefreshCallback('clients', refreshStats)
-    dataService.registerRefreshCallback('bills', refreshStats)
-
-    return () => {
-      dataService.unregisterRefreshCallback('products', refreshStats)
-      dataService.unregisterRefreshCallback('clients', refreshStats)
-      dataService.unregisterRefreshCallback('bills', refreshStats)
-    }
-  }, [refreshStats])
-
-  const handleThresholdChange = (e) => {
-    const value = Number.parseInt(e.target.value)
-    if (!isNaN(value) && value >= 0) {
-      setLowStockThreshold(value)
-    }
-  }
-
-  const recentBills = useMemo(() => {
-    if (!stats?.recentBills?.length) return []
-
-    return [...stats.recentBills].sort((a, b) => {
-      const aInvoice = a.billId ? String(a.billId) : a._id || ""
-      const bInvoice = b.billId ? String(b.billId) : b._id || ""
-
-      if (!aInvoice && !bInvoice) return 0
-      if (!aInvoice) return 1
-      if (!bInvoice) return -1
-
-      if (!isNaN(aInvoice) && !isNaN(bInvoice)) {
-        return Number(bInvoice) - Number(aInvoice)
-      }
-
-      return bInvoice.localeCompare(aInvoice, undefined, { numeric: true, sensitivity: "base" })
-    })
-  }, [stats?.recentBills])
+export default function Dashboard() {
+  const { stats, companyInfo, error } = useDashboardStats()
 
   if (error) {
     return (
@@ -79,53 +32,12 @@ function Dashboard() {
       </div>
     )
   }
-
-  if (loading) {
-    return (
-      <div className="max-w-7xl mx-auto p-12 text-center">
-        <div className="inline-block animate-spin rounded-full h-8 w-8 border-b-2 border-blue-600"></div>
-        <p className="mt-3 text-sm font-semibold text-gray-600">Loading Dashboard Metrics...</p>
-      </div>
-    )
-  }
+  if (!stats) return <Spinner text="Loading Dashboard Metrics..." />
 
   return (
-    <div className="max-w-7xl mx-auto pb-12 px-2 sm:px-4">
-      {/* Company Info Top Header Card */}
-      <div className="mb-6 bg-gradient-to-r from-blue-700 via-blue-800 to-indigo-900 rounded-2xl shadow-xl p-6 text-white flex flex-col md:flex-row justify-between items-start md:items-center gap-6">
-        <div className="flex items-center gap-4">
-          <div className="p-3 bg-white/10 backdrop-blur-md rounded-2xl border border-white/15 shadow-inner">
-            <svg className="w-8 h-8 text-blue-200" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4" />
-            </svg>
-          </div>
-          <div>
-            <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight">
-              {companyInfo?.companyName || "Billing & Management System"}
-            </h1>
-            <p className="text-blue-200 text-sm mt-0.5 font-medium flex items-center gap-2">
-              <span>📍 {companyInfo?.companyAddress || "Business Dashboard Overview"}</span>
-            </p>
-          </div>
-        </div>
+    <PageLayout>
+      <CompanyHeader companyInfo={companyInfo} />
 
-        {companyInfo && (
-          <div className="flex flex-wrap items-center gap-3 bg-white/10 backdrop-blur-md p-3.5 rounded-2xl border border-white/15 text-xs text-blue-100">
-            <div className="pr-3 border-r border-white/20">
-              <span className="text-blue-300 font-semibold block uppercase tracking-wider text-[10px]">Owner</span>
-              <strong className="text-white font-bold">{companyInfo.ownerName}</strong>
-              <span className="block text-[11px] text-blue-200">📞 {companyInfo.ownerPhone}</span>
-            </div>
-            <div className="pl-1">
-              <span className="text-blue-300 font-semibold block uppercase tracking-wider text-[10px]">General Manager</span>
-              <strong className="text-white font-bold">{companyInfo.managerName}</strong>
-              <span className="block text-[11px] text-blue-200">📞 {companyInfo.managerPhone}</span>
-            </div>
-          </div>
-        )}
-      </div>
-
-      {/* Primary Metrics Grid */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-8">
         <StatCard
           title="Total Products"
@@ -146,208 +58,48 @@ function Dashboard() {
         <StatCard
           title="Total Generated Bills"
           value={stats.bills}
-          icon="file-text"
+          icon="document"
           linkTo="/bills"
           gradient="from-emerald-600 to-teal-600"
           subtitle="Sales Invoices"
         />
       </div>
 
-      {/* Low Stock Alert Section */}
-      <div className="bg-white rounded-2xl shadow-md border border-slate-200/80 p-6 mb-8">
-        <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-6 pb-4 border-b border-gray-100">
-          <div className="flex items-center gap-3">
-            <div className="p-2 bg-amber-50 rounded-xl border border-amber-200">
-              <svg className="w-5 h-5 text-amber-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
-              </svg>
-            </div>
-            <div>
-              <h2 className="text-lg font-extrabold text-gray-900">Low Stock Alert</h2>
-              <p className="text-xs text-gray-500 font-medium">Products requiring reorder attention</p>
-            </div>
-            <span className="px-2.5 py-0.5 bg-amber-100 text-amber-900 font-black text-xs rounded-full border border-amber-200">
-              {lowStockTotal} items
-            </span>
-          </div>
+      <LowStockCard />
+      <RecentBillsCard bills={sortByInvoiceNumber(stats.recentBills)} />
+    </PageLayout>
+  )
+}
 
-          <div className="flex items-center gap-2 bg-slate-50 px-3.5 py-1.5 rounded-xl border border-gray-200">
-            <label htmlFor="threshold" className="text-xs font-bold text-gray-600 uppercase tracking-wider">
-              Alert Threshold:
-            </label>
-            <input
-              id="threshold"
-              type="number"
-              min="0"
-              value={lowStockThreshold}
-              onChange={handleThresholdChange}
-              className="w-16 p-1 bg-white border border-gray-300 rounded-lg text-xs font-bold text-center focus:ring-2 focus:ring-blue-500"
-            />
-          </div>
+function CompanyContact({ title, name, phone, className }) {
+  return (
+    <div className={className}>
+      <span className="text-blue-300 font-semibold block uppercase tracking-wider text-[10px]">{title}</span>
+      <strong className="text-white font-bold">{name}</strong>
+      <span className="block text-[11px] text-blue-200">📞 {phone}</span>
+    </div>
+  )
+}
+
+function CompanyHeader({ companyInfo }) {
+  return (
+    <div className="mb-6 bg-gradient-to-r from-blue-700 via-blue-800 to-indigo-900 rounded-2xl shadow-xl p-6 text-white flex flex-col md:flex-row justify-between items-start md:items-center gap-6">
+      <div className="flex items-center gap-4">
+        <div className="p-3 bg-white/10 backdrop-blur-md rounded-2xl border border-white/15 shadow-inner">
+          <Icon name="building" className="w-8 h-8 text-blue-200" />
         </div>
-
-        {lowStockLoading ? (
-          <div className="text-center py-8 text-xs font-semibold text-gray-500">
-            Loading low stock products...
-          </div>
-        ) : lowStockProducts.length > 0 ? (
-          <>
-            <div className="overflow-x-auto rounded-xl border border-gray-200">
-              <table className="min-w-full divide-y divide-gray-200">
-                <thead className="bg-slate-50">
-                  <tr>
-                    <th className="px-5 py-3 text-left text-xs font-bold text-gray-500 uppercase tracking-wider">Product</th>
-                    <th className="px-5 py-3 text-left text-xs font-bold text-gray-500 uppercase tracking-wider">Current Stock</th>
-                    <th className="px-5 py-3 text-left text-xs font-bold text-gray-500 uppercase tracking-wider">Status</th>
-                    <th className="px-5 py-3 text-right text-xs font-bold text-gray-500 uppercase tracking-wider">Action</th>
-                  </tr>
-                </thead>
-                <tbody className="bg-white divide-y divide-gray-200">
-                  {lowStockProducts.map((product) => (
-                    <tr key={product._id} className="hover:bg-slate-50/80 transition-colors">
-                      <td className="px-5 py-3.5 whitespace-nowrap text-sm font-semibold text-gray-900">
-                        {product.productName}
-                        {(product.companyName || product.containerSize) && (
-                          <div className="text-xs text-gray-500 font-normal mt-0.5">
-                            {product.companyName && <span>🏢 {product.companyName}</span>}
-                            {product.companyName && product.containerSize && <span> • </span>}
-                            {product.containerSize && <span>📦 {product.containerSize}</span>}
-                          </div>
-                        )}
-                      </td>
-                      <td className="px-5 py-3.5 whitespace-nowrap text-sm font-extrabold text-gray-800">
-                        {product.quantity} units
-                      </td>
-                      <td className="px-5 py-3.5 whitespace-nowrap text-sm">
-                        {product.quantity === 0 ? (
-                          <span className="px-2.5 py-1 text-xs font-bold rounded-full bg-red-100 text-red-800 border border-red-200">
-                            Out of Stock
-                          </span>
-                        ) : (
-                          <span className="px-2.5 py-1 text-xs font-bold rounded-full bg-amber-100 text-amber-800 border border-amber-200">
-                            Low Stock
-                          </span>
-                        )}
-                      </td>
-                      <td className="px-5 py-3.5 whitespace-nowrap text-sm text-right">
-                        <PermittedLink
-                          permission="inventory"
-                          level="write"
-                          to={`/inventory?edit=${encodeURIComponent(product._id)}&name=${encodeURIComponent(product.productName)}`}
-                          className="inline-flex items-center gap-1 px-3 py-1.5 bg-blue-50 text-blue-700 hover:bg-blue-100 rounded-xl text-xs font-bold transition-colors"
-                        >
-                          Update Stock
-                        </PermittedLink>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-
-            {/* Pagination Controls */}
-            <div className="flex items-center justify-between border-t border-gray-100 pt-4 mt-4 text-xs font-medium text-gray-600">
-              <div>
-                Showing <strong>{(lowStockPage - 1) * 10 + 1}</strong> to <strong>{Math.min(lowStockPage * 10, lowStockTotal)}</strong> of <strong>{lowStockTotal}</strong> items
-              </div>
-              <div className="flex items-center gap-2">
-                <button
-                  onClick={() => goLowStockPage(lowStockPage - 1)}
-                  disabled={lowStockPage === 1}
-                  className="px-3 py-1.5 bg-gray-100 hover:bg-gray-200 disabled:opacity-40 rounded-lg font-bold text-gray-700 transition-colors"
-                >
-                  Previous
-                </button>
-                <span className="px-2 font-bold text-gray-900">Page {lowStockPage}</span>
-                <button
-                  onClick={() => goLowStockPage(lowStockPage + 1)}
-                  disabled={!lowStockHasMore}
-                  className="px-3 py-1.5 bg-gray-100 hover:bg-gray-200 disabled:opacity-40 rounded-lg font-bold text-gray-700 transition-colors"
-                >
-                  Next
-                </button>
-              </div>
-            </div>
-          </>
-        ) : (
-          <div className="p-8 text-center bg-slate-50 rounded-xl border border-dashed border-gray-200 text-xs text-gray-500">
-            ✅ All products are adequately stocked above the threshold of {lowStockThreshold} units.
-          </div>
-        )}
+        <div>
+          <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight">
+            {companyInfo.companyName || "Billing & Management System"}
+          </h1>
+          <p className="text-blue-200 text-sm mt-0.5 font-medium">
+            📍 {companyInfo.companyAddress || "Business Dashboard Overview"}
+          </p>
+        </div>
       </div>
-
-      {/* Recent Bills Section */}
-      <div className="bg-white rounded-2xl shadow-md border border-slate-200/80 p-6">
-        <div className="flex justify-between items-center mb-6 pb-4 border-b border-gray-100">
-          <div className="flex items-center gap-3">
-            <div className="p-2 bg-blue-50 rounded-xl border border-blue-200">
-              <svg className="w-5 h-5 text-blue-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
-              </svg>
-            </div>
-            <div>
-              <h2 className="text-lg font-extrabold text-gray-900">Recent Invoices</h2>
-              <p className="text-xs text-gray-500 font-medium">Latest billing transactions generated</p>
-            </div>
-          </div>
-          <PermittedLink
-            permission="bills"
-            to="/bills"
-            className="inline-flex items-center gap-1 px-4 py-2 bg-blue-50 text-blue-700 hover:bg-blue-100 rounded-xl text-xs font-bold transition-colors"
-          >
-            View All History →
-          </PermittedLink>
-        </div>
-
-        {recentBills.length > 0 ? (
-          <div className="overflow-x-auto rounded-xl border border-gray-200">
-            <table className="min-w-full divide-y divide-gray-200">
-              <thead className="bg-slate-50">
-                <tr>
-                  <th className="px-5 py-3 text-left text-xs font-bold text-gray-500 uppercase tracking-wider">Invoice No.</th>
-                  <th className="px-5 py-3 text-left text-xs font-bold text-gray-500 uppercase tracking-wider">Party Name</th>
-                  <th className="px-5 py-3 text-left text-xs font-bold text-gray-500 uppercase tracking-wider">Date</th>
-                  <th className="px-5 py-3 text-left text-xs font-bold text-gray-500 uppercase tracking-wider">Total Amount</th>
-                  <th className="px-5 py-3 text-right text-xs font-bold text-gray-500 uppercase tracking-wider">Action</th>
-                </tr>
-              </thead>
-              <tbody className="bg-white divide-y divide-gray-200">
-                {recentBills.map((bill) => (
-                  <tr key={bill._id} className="hover:bg-slate-50/80 transition-colors">
-                    <td className="px-5 py-3.5 whitespace-nowrap text-sm font-bold text-blue-700">
-                      <span className="px-2.5 py-1 bg-blue-50 border border-blue-200 rounded-lg text-xs">
-                        #{bill.billId ? bill.billId : bill._id.substring(0, 8)}
-                      </span>
-                    </td>
-                    <td className="px-5 py-3.5 whitespace-nowrap text-sm font-bold text-gray-900">{bill.clientName}</td>
-                    <td className="px-5 py-3.5 whitespace-nowrap text-sm text-gray-600 font-medium">
-                      {configService.formatDate(bill.billDate)}
-                    </td>
-                    <td className="px-5 py-3.5 whitespace-nowrap text-sm font-extrabold text-gray-900">
-                      PKR {Number(bill.totalAmount || 0).toLocaleString("en-PK", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                    </td>
-                    <td className="px-5 py-3.5 whitespace-nowrap text-sm text-right">
-                      <PermittedLink
-                        permission="bills"
-                        to={`/bill/${bill._id}`}
-                        className="inline-flex items-center gap-1 px-3 py-1.5 bg-blue-50 text-blue-700 hover:bg-blue-100 rounded-xl text-xs font-bold transition-colors"
-                        onClick={() => {
-                          storageService.setLocalItem("billSourcePage", "dashboard")
-                        }}
-                      >
-                        View Invoice
-                      </PermittedLink>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        ) : (
-          <div className="p-8 text-center bg-slate-50 rounded-xl border border-dashed border-gray-200 text-xs text-gray-500">
-            No bills generated yet. Create your first invoice from the "New Bill" menu!
-          </div>
-        )}
+      <div className="flex flex-wrap items-center gap-3 bg-white/10 backdrop-blur-md p-3.5 rounded-2xl border border-white/15 text-xs text-blue-100">
+        <CompanyContact title="Owner" name={companyInfo.ownerName} phone={companyInfo.ownerPhone} className="pr-3 border-r border-white/20" />
+        <CompanyContact title="General Manager" name={companyInfo.managerName} phone={companyInfo.managerPhone} className="pl-1" />
       </div>
     </div>
   )
@@ -371,21 +123,194 @@ function StatCard({ title, value, icon, linkTo, gradient, subtitle }) {
           <p className="text-3xl sm:text-4xl font-black tracking-tight mt-2">{value}</p>
         </div>
         <div className="p-3.5 bg-white/15 backdrop-blur-md rounded-2xl border border-white/20">
-          <svg className="w-7 h-7 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            {icon === "box" && (
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4" />
-            )}
-            {icon === "users" && (
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 4.354a4 4 0 110 5.292M15 21H3v-1a6 6 0 0112 0v1zm0 0h6v-1a6 6 0 00-9-5.197M13 7a4 4 0 11-8 0 4 4 0 018 0z" />
-            )}
-            {icon === "file-text" && (
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
-            )}
-          </svg>
+          <Icon name={icon} className="w-7 h-7 text-white" />
         </div>
       </div>
     </Card>
   )
 }
 
-export default Dashboard
+function CardTitle({ icon, iconClass, boxClass, title, subtitle }) {
+  return (
+    <>
+      <div className={`p-2 rounded-xl border ${boxClass}`}>
+        <Icon name={icon} className={`w-5 h-5 ${iconClass}`} />
+      </div>
+      <div>
+        <h2 className="text-lg font-extrabold text-gray-900">{title}</h2>
+        <p className="text-xs text-gray-500 font-medium">{subtitle}</p>
+      </div>
+    </>
+  )
+}
+
+function LowStockCard() {
+  const [threshold, setThreshold] = useState(50)
+  const products = useLazyData("lowStockProducts", { threshold }, LOW_STOCK_PAGE_SIZE)
+
+  const changeThreshold = (event) => {
+    const value = Number.parseInt(event.target.value)
+    if (value >= 0) setThreshold(value)
+  }
+
+  return (
+    <div className="bg-white rounded-2xl shadow-md border border-slate-200/80 p-6 mb-8">
+      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-6 pb-4 border-b border-gray-100">
+        <div className="flex items-center gap-3">
+          <CardTitle
+            icon="warning"
+            iconClass="text-amber-600"
+            boxClass="bg-amber-50 border-amber-200"
+            title="Low Stock Alert"
+            subtitle="Products requiring reorder attention"
+          />
+          <span className="px-2.5 py-0.5 bg-amber-100 text-amber-900 font-black text-xs rounded-full border border-amber-200">
+            {products.total} items
+          </span>
+        </div>
+        <div className="flex items-center gap-2 bg-slate-50 px-3.5 py-1.5 rounded-xl border border-gray-200">
+          <label htmlFor="threshold" className="text-xs font-bold text-gray-600 uppercase tracking-wider">
+            Alert Threshold:
+          </label>
+          <input
+            id="threshold"
+            type="number"
+            min="0"
+            value={threshold}
+            onChange={changeThreshold}
+            className="w-16 p-1 bg-white border border-gray-300 rounded-lg text-xs font-bold text-center focus:ring-2 focus:ring-blue-500"
+          />
+        </div>
+      </div>
+      <LowStockList products={products} threshold={threshold} />
+    </div>
+  )
+}
+
+function LowStockList({ products, threshold }) {
+  if (products.loading) {
+    return <div className="text-center py-8 text-xs font-semibold text-gray-500">Loading low stock products...</div>
+  }
+  if (products.data.length === 0) {
+    return <div className={emptyClass}>✅ All products are adequately stocked above the threshold of {threshold} units.</div>
+  }
+
+  return (
+    <>
+      <div className="overflow-x-auto rounded-xl border border-gray-200">
+        <table className="min-w-full divide-y divide-gray-200">
+          <TableHead columns={["Product", "Current Stock", "Status", "Action"]} cellClass="px-5 py-3" />
+          <tbody className="bg-white divide-y divide-gray-200">
+            {products.data.map((product) => (
+              <tr key={product._id} className="hover:bg-slate-50/80 transition-colors">
+                <td className={`${cellClass} font-semibold text-gray-900`}>
+                  {product.productName}
+                  {(product.companyName || product.containerSize) && (
+                    <div className="text-xs text-gray-500 font-normal mt-0.5">
+                      {[product.companyName && `🏢 ${product.companyName}`, product.containerSize && `📦 ${product.containerSize}`]
+                        .filter(Boolean)
+                        .join(" • ")}
+                    </div>
+                  )}
+                </td>
+                <td className={`${cellClass} font-extrabold text-gray-800`}>{product.quantity} units</td>
+                <td className={cellClass}>
+                  {product.quantity === 0 ? <Badge color="red">Out of Stock</Badge> : <Badge color="amber">Low Stock</Badge>}
+                </td>
+                <td className={`${cellClass} text-right`}>
+                  <PermittedLink
+                    permission="inventory"
+                    level="write"
+                    to={`/inventory?edit=${encodeURIComponent(product._id)}&name=${encodeURIComponent(product.productName)}`}
+                    className={linkClass}
+                  >
+                    Update Stock
+                  </PermittedLink>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <Pagination list={products} pageSize={LOW_STOCK_PAGE_SIZE} />
+    </>
+  )
+}
+
+const pageButtonClass =
+  "px-3 py-1.5 bg-gray-100 hover:bg-gray-200 disabled:opacity-40 rounded-lg font-bold text-gray-700 transition-colors"
+
+function Pagination({ list, pageSize }) {
+  const { currentPage, total, hasMore, goToPage } = list
+
+  return (
+    <div className="flex items-center justify-between border-t border-gray-100 pt-4 mt-4 text-xs font-medium text-gray-600">
+      <div>
+        Showing <strong>{(currentPage - 1) * pageSize + 1}</strong> to <strong>{Math.min(currentPage * pageSize, total)}</strong> of{" "}
+        <strong>{total}</strong> items
+      </div>
+      <div className="flex items-center gap-2">
+        <button onClick={() => goToPage(currentPage - 1)} disabled={currentPage === 1} className={pageButtonClass}>
+          Previous
+        </button>
+        <span className="px-2 font-bold text-gray-900">Page {currentPage}</span>
+        <button onClick={() => goToPage(currentPage + 1)} disabled={!hasMore} className={pageButtonClass}>
+          Next
+        </button>
+      </div>
+    </div>
+  )
+}
+
+function RecentBillsCard({ bills }) {
+  return (
+    <div className="bg-white rounded-2xl shadow-md border border-slate-200/80 p-6">
+      <div className="flex justify-between items-center mb-6 pb-4 border-b border-gray-100">
+        <div className="flex items-center gap-3">
+          <CardTitle
+            icon="money"
+            iconClass="text-blue-600"
+            boxClass="bg-blue-50 border-blue-200"
+            title="Recent Invoices"
+            subtitle="Latest billing transactions generated"
+          />
+        </div>
+        <PermittedLink permission="bills" to="/bills" className="inline-flex items-center gap-1 px-4 py-2 bg-blue-50 text-blue-700 hover:bg-blue-100 rounded-xl text-xs font-bold transition-colors">
+          View All History →
+        </PermittedLink>
+      </div>
+
+      {bills.length === 0 ? (
+        <div className={emptyClass}>No bills generated yet. Create your first invoice from the "New Bill" menu!</div>
+      ) : (
+        <div className="overflow-x-auto rounded-xl border border-gray-200">
+          <table className="min-w-full divide-y divide-gray-200">
+            <TableHead columns={["Invoice No.", "Party Name", "Date", "Total Amount", "Action"]} cellClass="px-5 py-3" />
+            <tbody className="bg-white divide-y divide-gray-200">
+              {bills.map((bill) => (
+                <tr key={bill._id} className="hover:bg-slate-50/80 transition-colors">
+                  <td className={`${cellClass} font-bold text-blue-700`}>
+                    <span className="px-2.5 py-1 bg-blue-50 border border-blue-200 rounded-lg text-xs">#{getInvoiceNumber(bill)}</span>
+                  </td>
+                  <td className={`${cellClass} font-bold text-gray-900`}>{bill.clientName}</td>
+                  <td className={`${cellClass} text-gray-600 font-medium`}>{configService.formatDate(bill.billDate)}</td>
+                  <td className={`${cellClass} font-extrabold text-gray-900`}>{formatMoney(bill.totalAmount)}</td>
+                  <td className={`${cellClass} text-right`}>
+                    <PermittedLink
+                      permission="bills"
+                      to={`/bill/${bill._id}`}
+                      className={linkClass}
+                      onClick={() => storageService.setLocalItem("billSourcePage", "dashboard")}
+                    >
+                      View Invoice
+                    </PermittedLink>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
+  )
+}
