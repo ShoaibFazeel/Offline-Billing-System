@@ -3,6 +3,19 @@ const { contextBridge, ipcRenderer } = require("electron")
 // Expose protected methods that allow the renderer process to use
 // the ipcRenderer without exposing the entire object
 contextBridge.exposeInMainWorld("api", {
+  // Login, roles and users
+  getSession: () => ipcRenderer.invoke("get-session"),
+  login: (credentials) => ipcRenderer.invoke("login", credentials),
+  logout: () => ipcRenderer.invoke("logout"),
+  updateOwnAccount: (changes) => ipcRenderer.invoke("update-own-account", changes),
+  getRoles: () => ipcRenderer.invoke("get-roles"),
+  saveRole: (role) => ipcRenderer.invoke("save-role", role),
+  deleteRole: (roleId) => ipcRenderer.invoke("delete-role", roleId),
+  addUser: (user) => ipcRenderer.invoke("add-user", user),
+  updateUser: (changes) => ipcRenderer.invoke("update-user", changes),
+  resetUserPassword: (reset) => ipcRenderer.invoke("reset-user-password", reset),
+  deleteUser: (userId) => ipcRenderer.invoke("delete-user", userId),
+
   // Products
   getProducts: (opts) => ipcRenderer.invoke("get-products", opts),
   getLowStockProducts: (opts) => ipcRenderer.invoke("get-low-stock-products", opts),
@@ -55,8 +68,6 @@ contextBridge.exposeInMainWorld("api", {
     ipcRenderer.invoke("get-client-product", { clientId, productId, excludeBillId }),
 
   // Settings and Company Info
-  getCredentials: () => ipcRenderer.invoke("get-credentials"),
-  updateCredentials: (credentials) => ipcRenderer.invoke("update-credentials", credentials),
   getCompanyInfo: () => ipcRenderer.invoke("get-company-info"),
   updateCompanyInfo: (companyInfo) => ipcRenderer.invoke("update-company-info", companyInfo),
 
@@ -70,6 +81,7 @@ contextBridge.exposeInMainWorld("api", {
   // Application Configuration
   getAppConfig: () => ipcRenderer.invoke("get-app-config"),
   updateAppConfig: (config) => ipcRenderer.invoke("update-app-config", config),
+  exportData: (type) => ipcRenderer.invoke("export-data", type),
   importAllData: (data) => ipcRenderer.invoke("import-all-data", data),
 
   // Auto-updates

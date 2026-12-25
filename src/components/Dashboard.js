@@ -7,6 +7,9 @@ import { useLazyData } from "../hooks/useLazyData"
 import dataService from "../services/DataService"
 import configService from "../services/ConfigService"
 import storageService from "../services/StorageService"
+import { canOpenPage } from "../services/access"
+import PermittedLink from "./PermittedLink"
+import { useSession } from "../hooks/useSession"
 
 function Dashboard() {
   const {
@@ -227,12 +230,14 @@ function Dashboard() {
                         )}
                       </td>
                       <td className="px-5 py-3.5 whitespace-nowrap text-sm text-right">
-                        <Link
+                        <PermittedLink
+                          permission="inventory"
+                          level="write"
                           to={`/inventory?edit=${encodeURIComponent(product._id)}&name=${encodeURIComponent(product.productName)}`}
                           className="inline-flex items-center gap-1 px-3 py-1.5 bg-blue-50 text-blue-700 hover:bg-blue-100 rounded-xl text-xs font-bold transition-colors"
                         >
                           Update Stock
-                        </Link>
+                        </PermittedLink>
                       </td>
                     </tr>
                   ))}
@@ -285,12 +290,13 @@ function Dashboard() {
               <p className="text-xs text-gray-500 font-medium">Latest billing transactions generated</p>
             </div>
           </div>
-          <Link
+          <PermittedLink
+            permission="bills"
             to="/bills"
             className="inline-flex items-center gap-1 px-4 py-2 bg-blue-50 text-blue-700 hover:bg-blue-100 rounded-xl text-xs font-bold transition-colors"
           >
             View All History →
-          </Link>
+          </PermittedLink>
         </div>
 
         {recentBills.length > 0 ? (
@@ -321,7 +327,8 @@ function Dashboard() {
                       PKR {Number(bill.totalAmount || 0).toLocaleString("en-PK", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                     </td>
                     <td className="px-5 py-3.5 whitespace-nowrap text-sm text-right">
-                      <Link
+                      <PermittedLink
+                        permission="bills"
                         to={`/bill/${bill._id}`}
                         className="inline-flex items-center gap-1 px-3 py-1.5 bg-blue-50 text-blue-700 hover:bg-blue-100 rounded-xl text-xs font-bold transition-colors"
                         onClick={() => {
@@ -329,7 +336,7 @@ function Dashboard() {
                         }}
                       >
                         View Invoice
-                      </Link>
+                      </PermittedLink>
                     </td>
                   </tr>
                 ))}
@@ -347,10 +354,14 @@ function Dashboard() {
 }
 
 function StatCard({ title, value, icon, linkTo, gradient, subtitle }) {
+  const { can } = useSession()
+  const isLink = canOpenPage(can, linkTo)
+  const Card = isLink ? Link : "div"
+
   return (
-    <Link
-      to={linkTo}
-      className={`bg-gradient-to-br ${gradient} rounded-2xl p-6 text-white shadow-lg hover:shadow-xl transition-all transform hover:-translate-y-1 block relative overflow-hidden group`}
+    <Card
+      {...(isLink ? { to: linkTo } : {})}
+      className={`bg-gradient-to-br ${gradient} rounded-2xl p-6 text-white shadow-lg ${isLink ? "hover:shadow-xl transition-all transform hover:-translate-y-1" : ""} block relative overflow-hidden group`}
     >
       <div className="absolute right-0 top-0 bottom-0 w-32 bg-white/5 transform skew-x-12 group-hover:translate-x-2 transition-transform"></div>
       <div className="flex items-center justify-between relative z-10">
@@ -373,7 +384,7 @@ function StatCard({ title, value, icon, linkTo, gradient, subtitle }) {
           </svg>
         </div>
       </div>
-    </Link>
+    </Card>
   )
 }
 

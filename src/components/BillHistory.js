@@ -8,9 +8,11 @@ import { useLazyData } from "../hooks/useLazyData"
 import dataService from "../services/DataService"
 import storageService from "../services/StorageService"
 import { useRunOnce } from "../hooks/useRunOnce"
+import { useSession } from "../hooks/useSession"
 import HiddenAmount from "./HiddenAmount"
 
 function BillHistory() {
+  const { can } = useSession()
   const [dateFilter, setDateFilter] = useState(() => ({
     from: storageService.getLocalItem("billHistoryDateFrom") || "",
     to: storageService.getLocalItem("billHistoryDateTo") || "",
@@ -126,7 +128,7 @@ function BillHistory() {
           </div>
           <div>
             <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight">Bill History & Invoices</h1>
-            <p className="text-blue-200 text-sm mt-0.5">View, filter, edit, or cancel existing customer invoices</p>
+            <p className="text-blue-200 text-sm mt-0.5">Find and open customer invoices</p>
           </div>
         </div>
         <div className="flex items-center gap-3 bg-white/10 backdrop-blur-md px-4 py-2.5 rounded-xl border border-white/15">
@@ -287,10 +289,10 @@ function BillHistory() {
                             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
                             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" />
                           </svg>
-                          {bill.isCancelled ? "View" : "View / Edit"}
+                          {bill.isCancelled || !can("bills", "write") ? "View" : "View / Edit"}
                         </Link>
 
-                        {bill.isCancelled ? null : confirmCancelId === bill._id ? (
+                        {bill.isCancelled || !can("cancelInvoices", "write") ? null : confirmCancelId === bill._id ? (
                           <div className="flex items-center gap-1">
                             <button
                               onClick={() => cancelInvoice(bill._id)}

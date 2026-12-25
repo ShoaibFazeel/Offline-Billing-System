@@ -4,6 +4,7 @@ import { useState, useEffect, useRef } from "react"
 import { useLocation } from "react-router-dom"
 import toast from "react-hot-toast"
 import { useLazyData } from "../hooks/useLazyData"
+import { useSession } from "../hooks/useSession"
 import dataService from "../services/DataService"
 import { getKnownPurchasePrice } from "../services/billItems"
 import storageService from "../services/StorageService"
@@ -22,6 +23,8 @@ const emptyProduct = {
 
 function InventoryManagement() {
   const location = useLocation()
+  const { can } = useSession()
+  const canEdit = can("inventory", "write")
   const {
     data: products,
     loading: productsLoading,
@@ -83,6 +86,7 @@ function InventoryManagement() {
   }, [editProductId, editProductName, products, productsLoading, searchTerm])
 
   const openProductModal = (product = emptyProduct, editing = false) => {
+    if (!canEdit) return
     setCurrentProduct({ ...product })
     setIsEditing(editing)
     setIsModalOpen(true)
@@ -216,6 +220,7 @@ function InventoryManagement() {
           </div>
         </div>
         <div className="flex items-center gap-3">
+          {canEdit && (
           <button
             onClick={() => openProductModal()}
             className="flex items-center gap-2 bg-emerald-500 hover:bg-emerald-600 text-white font-bold px-5 py-2.5 rounded-xl shadow-lg transition-all transform hover:-translate-y-0.5"
@@ -225,6 +230,7 @@ function InventoryManagement() {
             </svg>
             Add New Product
           </button>
+          )}
         </div>
       </div>
 
@@ -288,7 +294,7 @@ function InventoryManagement() {
                 <th className="px-6 py-3.5 text-left text-xs font-bold text-gray-500 uppercase tracking-wider">Batch No.</th>
                 <th className="px-6 py-3.5 text-left text-xs font-bold text-gray-500 uppercase tracking-wider">Sale Price</th>
                 <th className="px-6 py-3.5 text-left text-xs font-bold text-gray-500 uppercase tracking-wider">Stock Status</th>
-                <th className="px-6 py-3.5 text-right text-xs font-bold text-gray-500 uppercase tracking-wider">Actions</th>
+                {canEdit && <th className="px-6 py-3.5 text-right text-xs font-bold text-gray-500 uppercase tracking-wider">Actions</th>}
               </tr>
             </thead>
             <tbody className="bg-white divide-y divide-gray-200">
@@ -328,6 +334,7 @@ function InventoryManagement() {
                         </span>
                       )}
                     </td>
+                    {canEdit && (
                     <td className="px-6 py-4 whitespace-nowrap text-sm text-right font-medium">
                       <div className="flex justify-end items-center gap-2">
                         <button
@@ -371,6 +378,7 @@ function InventoryManagement() {
                         )}
                       </div>
                     </td>
+                    )}
                   </tr>
                 ))
               ) : (
@@ -454,6 +462,7 @@ function InventoryManagement() {
                   />
                 </div>
 
+                {can("profit") && (
                 <div>
                   <label className="block text-gray-700 text-xs font-bold uppercase tracking-wider mb-1.5" htmlFor="purchasePrice">
                     Purchase Price <span className="normal-case font-medium text-gray-400">(optional)</span>
@@ -466,10 +475,12 @@ function InventoryManagement() {
                     onChange={handleInputChange}
                     className="w-full p-2.5 bg-slate-50 border border-gray-300 rounded-xl text-sm font-medium focus:ring-2 focus:ring-blue-500"
                     placeholder="What you pay, for profit reports"
+                    disabled={!can("profit", "write")}
                     step="0.01"
                     min="0"
                   />
                 </div>
+                )}
 
                 <div>
                   <label className="block text-gray-700 text-xs font-bold uppercase tracking-wider mb-1.5" htmlFor="containerSize">

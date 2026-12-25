@@ -3,6 +3,7 @@
 import { useState, useEffect, useRef } from "react"
 import toast from "react-hot-toast"
 import { useLazyData } from "../hooks/useLazyData"
+import { useSession } from "../hooks/useSession"
 import dataService from "../services/DataService"
 
 const emptyClient = {
@@ -14,6 +15,8 @@ const emptyClient = {
 }
 
 function ClientManagement() {
+  const { can } = useSession()
+  const canEdit = can("clients", "write")
   const {
     data: clients,
     loading: clientsLoading,
@@ -55,6 +58,7 @@ function ClientManagement() {
   }, [isModalOpen])
 
   const openClientModal = (client = emptyClient, editing = false) => {
+    if (!canEdit) return
     setCurrentClient({ ...client })
     setIsEditing(editing)
     setIsModalOpen(true)
@@ -176,6 +180,7 @@ function ClientManagement() {
             <p className="text-blue-200 text-sm mt-0.5">Manage customer accounts, tax filer status, and contact details</p>
           </div>
         </div>
+        {canEdit && (
         <button
           onClick={() => openClientModal()}
           className="flex items-center gap-2 bg-emerald-500 hover:bg-emerald-600 text-white font-bold px-5 py-2.5 rounded-xl shadow-lg transition-all transform hover:-translate-y-0.5"
@@ -185,6 +190,7 @@ function ClientManagement() {
           </svg>
           Add New Client
         </button>
+        )}
       </div>
 
       {/* Search Bar Card */}
@@ -244,7 +250,7 @@ function ClientManagement() {
                 <th className="px-6 py-3.5 text-left text-xs font-bold text-gray-500 uppercase tracking-wider">Contact Phone</th>
                 <th className="px-6 py-3.5 text-left text-xs font-bold text-gray-500 uppercase tracking-wider">Address</th>
                 <th className="px-6 py-3.5 text-left text-xs font-bold text-gray-500 uppercase tracking-wider">Filer Status</th>
-                <th className="px-6 py-3.5 text-right text-xs font-bold text-gray-500 uppercase tracking-wider">Actions</th>
+                {canEdit && <th className="px-6 py-3.5 text-right text-xs font-bold text-gray-500 uppercase tracking-wider">Actions</th>}
               </tr>
             </thead>
             <tbody className="bg-white divide-y divide-gray-200">
@@ -265,6 +271,7 @@ function ClientManagement() {
                         </span>
                       )}
                     </td>
+                    {canEdit && (
                     <td className="px-6 py-4 whitespace-nowrap text-sm text-right font-medium">
                       <div className="flex justify-end items-center gap-2">
                         <button
@@ -308,6 +315,7 @@ function ClientManagement() {
                         )}
                       </div>
                     </td>
+                    )}
                   </tr>
                 ))
               ) : (

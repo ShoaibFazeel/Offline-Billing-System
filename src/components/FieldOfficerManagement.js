@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useRef, useMemo } from "react"
 import toast from "react-hot-toast"
+import { useSession } from "../hooks/useSession"
 
 const emptyFieldOfficer = {
   name: "",
@@ -9,6 +10,8 @@ const emptyFieldOfficer = {
 }
 
 function FieldOfficerManagement() {
+  const { can } = useSession()
+  const canEdit = can("fieldOfficers", "write")
   const [fieldOfficers, setFieldOfficers] = useState([])
   const [isModalOpen, setIsModalOpen] = useState(false)
   const [currentFieldOfficer, setCurrentFieldOfficer] = useState(emptyFieldOfficer)
@@ -45,7 +48,7 @@ function FieldOfficerManagement() {
     const handleKeyDown = (e) => {
       if ((e.metaKey || e.ctrlKey) && (e.key === "a" || e.key === "A")) {
         e.preventDefault()
-        if (document.activeElement.tagName !== "INPUT" && document.activeElement.tagName !== "TEXTAREA") {
+        if (canEdit && document.activeElement.tagName !== "INPUT" && document.activeElement.tagName !== "TEXTAREA") {
           setCurrentFieldOfficer({
             name: "",
             phoneNumber: "",
@@ -175,6 +178,7 @@ function FieldOfficerManagement() {
             <p className="text-blue-200 text-sm mt-0.5">Manage field officers and contact credentials</p>
           </div>
         </div>
+        {canEdit && (
         <button
           onClick={() => openFieldOfficerModal()}
           className="flex items-center gap-2 bg-emerald-500 hover:bg-emerald-600 text-white font-bold px-5 py-2.5 rounded-xl shadow-lg transition-all transform hover:-translate-y-0.5"
@@ -184,6 +188,7 @@ function FieldOfficerManagement() {
           </svg>
           Add Field Officer
         </button>
+        )}
       </div>
 
       {/* Search Input Card */}
@@ -220,7 +225,7 @@ function FieldOfficerManagement() {
               <tr>
                 <th className="px-6 py-3.5 text-left text-xs font-bold text-gray-500 uppercase tracking-wider">Officer Name</th>
                 <th className="px-6 py-3.5 text-left text-xs font-bold text-gray-500 uppercase tracking-wider">Phone Number</th>
-                <th className="px-6 py-3.5 text-right text-xs font-bold text-gray-500 uppercase tracking-wider">Actions</th>
+                {canEdit && <th className="px-6 py-3.5 text-right text-xs font-bold text-gray-500 uppercase tracking-wider">Actions</th>}
               </tr>
             </thead>
             <tbody className="bg-white divide-y divide-gray-200">
@@ -229,6 +234,7 @@ function FieldOfficerManagement() {
                   <tr key={officer._id} className="hover:bg-slate-50/80 transition-colors">
                     <td className="px-6 py-4 whitespace-nowrap text-sm font-bold text-gray-900">{officer.name}</td>
                     <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-600 font-medium">📞 {officer.phoneNumber}</td>
+                    {canEdit && (
                     <td className="px-6 py-4 whitespace-nowrap text-sm text-right font-medium">
                       <div className="flex justify-end items-center gap-2">
                         <button
@@ -272,6 +278,7 @@ function FieldOfficerManagement() {
                         )}
                       </div>
                     </td>
+                    )}
                   </tr>
                 ))
               ) : (

@@ -4,8 +4,10 @@ const fs = require("fs")
 const Database = require("better-sqlite3")
 const { importAllData: importJsonBackup } = require("./services/JsonBackupImporter.cjs")
 const { openApplicationDatabase } = require("./services/DatabaseBootstrap.cjs")
-const { createBillStore, createSchema, ensureItemsHaveIds, generateId } = require("./services/BillStore.cjs")
+const { createBillStore, createSchema, ensureItemsHaveIds, generateId, knownPurchasePrice } = require("./services/BillStore.cjs")
 const { toBillDate } = require("./services/billDates.cjs")
+const { createAccounts } = require("./services/Accounts.cjs")
+const { ACCESS_RULES } = require("./services/accessRules.cjs")
 const { shell } = require("electron")
 const os = require("os")
 const { autoUpdater } = require("electron-updater")
@@ -15,6 +17,7 @@ const { autoUpdater } = require("electron-updater")
 // ─────────────────────────────────────────────────────────────────
 let db = null
 let billStore = null
+let accounts = null
 const DB_PATH = () => path.join(app.getPath("userData"), "billing_system.sqlite")
 
 function run(sql, params = []) {
@@ -27,11 +30,33 @@ async function initDatabase() {
   const opened = await openApplicationDatabase({ Database, dbPath, createSchema })
   db = opened.db
   billStore = createBillStore(db)
+  accounts = createAccounts(db)
 }
 
 // ─────────────────────────────────────────────────────────────────
 // Helpers
 // ─────────────────────────────────────────────────────────────────
+/** Offer an action to the screens. Its access rule is checked on every call. */
+function handle(channel, action) {
+  const rule = ACCESS_RULES[channel]
+  if (!rule) throw new Error(`Missing access rule for "${channel}"`)
+  ipcMain.handle(channel, async (event, ...args) => {
+    accounts.authorize(rule)
+    return action(event, ...args)
+  })
+}
+
+/** Purchase prices are only for roles that may see profit */
+function forCurrentUser(result) {
+  if (!result || accounts.can("profit", "read")) return result
+  if (Array.isArray(result)) return result.map(forCurrentUser)
+  if (Array.isArray(result.data)) return { ...result, data: result.data.map(forCurrentUser) }
+  const visible = { ...result }
+  delete visible.purchasePrice
+  if (Array.isArray(visible.items)) visible.items = visible.items.map(forCurrentUser)
+  return visible
+}
+
 /** Run a SELECT and return rows as plain objects */
 function queryAll(sql, params = []) {
   return db.prepare(sql).all(...params)
@@ -221,9 +246,24 @@ app.on("before-quit", () => {
 })
 
 // ─────────────────────────────────────────────────────────────────
+// LOGIN, ROLES AND USERS
+// ─────────────────────────────────────────────────────────────────
+handle("get-session", () => accounts.getSession())
+handle("login", (event, credentials) => accounts.login(credentials))
+handle("logout", () => accounts.logout())
+handle("update-own-account", (event, changes) => accounts.updateOwnAccount(changes))
+handle("get-roles", () => accounts.getRoles())
+handle("save-role", (event, role) => accounts.saveRole(role))
+handle("delete-role", (event, roleId) => accounts.deleteRole(roleId))
+handle("add-user", (event, user) => accounts.addUser(user))
+handle("update-user", (event, changes) => accounts.updateUser(changes))
+handle("reset-user-password", (event, reset) => accounts.resetUserPassword(reset))
+handle("delete-user", (event, userId) => accounts.deleteUser(userId))
+
+// ─────────────────────────────────────────────────────────────────
 // PRODUCTS
 // ─────────────────────────────────────────────────────────────────
-ipcMain.handle("get-products", async (event, opts = {}) => {
+handle("get-products", async (event, opts = {}) => {
   const { search = "", limit = 0, offset = 0 } = opts || {}
   let fromWhere = "FROM products"
   const params = []
@@ -231,15 +271,15 @@ ipcMain.handle("get-products", async (event, opts = {}) => {
     fromWhere += " WHERE productName LIKE ? OR companyName LIKE ? OR codeNumber LIKE ?"
     params.push(`%${search}%`, `%${search}%`, `%${search}%`)
   }
-  return queryPaginated({ fromWhere, params, orderBy: "productName ASC", limit, offset, parseRow: parseProduct })
+  return forCurrentUser(queryPaginated({ fromWhere, params, orderBy: "productName ASC", limit, offset, parseRow: parseProduct }))
 })
 
-ipcMain.handle("add-product", async (event, product) => {
+handle("add-product", async (event, product) => {
   const p = {
     _id: product._id || generateId(),
     productName: product.productName || "",
     productPrice: Number(product.productPrice) || 0,
-    purchasePrice: Number(product.purchasePrice) || 0,
+    purchasePrice: accounts.can("profit", "write") ? Number(product.purchasePrice) || 0 : 0,
     quantity: Number(product.quantity) || 0,
     hasInfiniteQuantity: product.hasInfiniteQuantity === false ? 0 : 1,
     companyName: product.companyName || "",
@@ -251,16 +291,19 @@ ipcMain.handle("add-product", async (event, product) => {
     "INSERT INTO products(_id,productName,productPrice,purchasePrice,quantity,hasInfiniteQuantity,companyName,containerSize,batchNumber,codeNumber) VALUES(?,?,?,?,?,?,?,?,?,?)",
     [p._id, p.productName, p.productPrice, p.purchasePrice, p.quantity, p.hasInfiniteQuantity, p.companyName, p.containerSize, p.batchNumber, p.codeNumber]
   )
-  return parseProduct(queryOne("SELECT * FROM products WHERE _id = ?", [p._id]))
+  return forCurrentUser(parseProduct(queryOne("SELECT * FROM products WHERE _id = ?", [p._id])))
 })
 
-ipcMain.handle("update-product", async (event, product) => {
+handle("update-product", async (event, product) => {
+  const purchasePrice = accounts.can("profit", "write")
+    ? Number(product.purchasePrice) || 0
+    : knownPurchasePrice(queryOne("SELECT productPrice, purchasePrice FROM products WHERE _id = ?", [product._id]))
   run(
     "UPDATE products SET productName=?,productPrice=?,purchasePrice=?,quantity=?,hasInfiniteQuantity=?,companyName=?,containerSize=?,batchNumber=?,codeNumber=? WHERE _id=?",
     [
       product.productName || "",
       Number(product.productPrice) || 0,
-      Number(product.purchasePrice) || 0,
+      purchasePrice,
       Number(product.quantity) || 0,
       product.hasInfiniteQuantity === false ? 0 : 1,
       product.companyName || "",
@@ -273,17 +316,17 @@ ipcMain.handle("update-product", async (event, product) => {
   return 1
 })
 
-ipcMain.handle("delete-product", async (event, id) => {
+handle("delete-product", async (event, id) => {
   run("DELETE FROM products WHERE _id = ?", [id])
   return 1
 })
 
-ipcMain.handle("clear-products", async () => {
+handle("clear-products", async () => {
   run("DELETE FROM products")
   return 1
 })
 
-ipcMain.handle("import-products", async (event, products) => {
+handle("import-products", async (event, products) => {
   db.transaction(() => {
     run("DELETE FROM products")
     for (const product of products) {
@@ -311,7 +354,7 @@ ipcMain.handle("import-products", async (event, products) => {
 // ─────────────────────────────────────────────────────────────────
 // CLIENTS
 // ─────────────────────────────────────────────────────────────────
-ipcMain.handle("get-clients", async (event, opts = {}) => {
+handle("get-clients", async (event, opts = {}) => {
   const { search = "", limit = 0, offset = 0 } = opts || {}
   let fromWhere = "FROM clients"
   const params = []
@@ -322,11 +365,11 @@ ipcMain.handle("get-clients", async (event, opts = {}) => {
   return queryPaginated({ fromWhere, params, orderBy: "clientName ASC", limit, offset, parseRow: parseClient })
 })
 
-ipcMain.handle("get-client", async (event, clientId) => {
+handle("get-client", async (event, clientId) => {
   return parseClient(queryOne("SELECT * FROM clients WHERE _id = ?", [clientId]))
 })
 
-ipcMain.handle("add-client", async (event, client) => {
+handle("add-client", async (event, client) => {
   const c = {
     _id: client._id || generateId(),
     clientName: client.clientName || "",
@@ -342,7 +385,7 @@ ipcMain.handle("add-client", async (event, client) => {
   return parseClient(queryOne("SELECT * FROM clients WHERE _id = ?", [c._id]))
 })
 
-ipcMain.handle("update-client", async (event, client) => {
+handle("update-client", async (event, client) => {
   run(
     "UPDATE clients SET clientName=?,clientNumber=?,clientAddress=?,isFiler=?,ntnNumber=? WHERE _id=?",
     [client.clientName || "", client.clientNumber || "", client.clientAddress || "", client.isFiler ? 1 : 0, client.ntnNumber || "", client._id]
@@ -350,17 +393,17 @@ ipcMain.handle("update-client", async (event, client) => {
   return 1
 })
 
-ipcMain.handle("delete-client", async (event, id) => {
+handle("delete-client", async (event, id) => {
   run("DELETE FROM clients WHERE _id = ?", [id])
   return 1
 })
 
-ipcMain.handle("clear-clients", async () => {
+handle("clear-clients", async () => {
   run("DELETE FROM clients")
   return 1
 })
 
-ipcMain.handle("import-clients", async (event, clients) => {
+handle("import-clients", async (event, clients) => {
   db.transaction(() => {
     run("DELETE FROM clients")
     for (const client of clients) {
@@ -384,7 +427,7 @@ ipcMain.handle("import-clients", async (event, clients) => {
 // ─────────────────────────────────────────────────────────────────
 // FIELD OFFICERS
 // ─────────────────────────────────────────────────────────────────
-ipcMain.handle("get-field-officers", async (event, opts = {}) => {
+handle("get-field-officers", async (event, opts = {}) => {
   const { search = "", limit = 0, offset = 0 } = opts || {}
   let fromWhere = "FROM field_officers"
   const params = []
@@ -395,32 +438,32 @@ ipcMain.handle("get-field-officers", async (event, opts = {}) => {
   return queryPaginated({ fromWhere, params, orderBy: "name ASC", limit, offset })
 })
 
-ipcMain.handle("get-field-officer", async (event, id) => {
+handle("get-field-officer", async (event, id) => {
   return queryOne("SELECT * FROM field_officers WHERE _id = ?", [id])
 })
 
-ipcMain.handle("add-field-officer", async (event, fo) => {
+handle("add-field-officer", async (event, fo) => {
   const f = { _id: fo._id || generateId(), name: fo.name || "", phoneNumber: fo.phoneNumber || "" }
   run("INSERT INTO field_officers(_id,name,phoneNumber) VALUES(?,?,?)", [f._id, f.name, f.phoneNumber])
   return queryOne("SELECT * FROM field_officers WHERE _id = ?", [f._id])
 })
 
-ipcMain.handle("update-field-officer", async (event, fo) => {
+handle("update-field-officer", async (event, fo) => {
   run("UPDATE field_officers SET name=?,phoneNumber=? WHERE _id=?", [fo.name || "", fo.phoneNumber || "", fo._id])
   return 1
 })
 
-ipcMain.handle("delete-field-officer", async (event, id) => {
+handle("delete-field-officer", async (event, id) => {
   run("DELETE FROM field_officers WHERE _id = ?", [id])
   return 1
 })
 
-ipcMain.handle("clear-field-officers", async () => {
+handle("clear-field-officers", async () => {
   run("DELETE FROM field_officers")
   return 1
 })
 
-ipcMain.handle("import-field-officers", async (event, fieldOfficers) => {
+handle("import-field-officers", async (event, fieldOfficers) => {
   db.transaction(() => {
     run("DELETE FROM field_officers")
     for (const fo of fieldOfficers) {
@@ -434,7 +477,7 @@ ipcMain.handle("import-field-officers", async (event, fieldOfficers) => {
 // ─────────────────────────────────────────────────────────────────
 // SALESMEN
 // ─────────────────────────────────────────────────────────────────
-ipcMain.handle("get-salesmen", async (event, opts = {}) => {
+handle("get-salesmen", async (event, opts = {}) => {
   const { search = "", limit = 0, offset = 0 } = opts || {}
   let fromWhere = "FROM salesmen"
   const params = []
@@ -445,32 +488,32 @@ ipcMain.handle("get-salesmen", async (event, opts = {}) => {
   return queryPaginated({ fromWhere, params, orderBy: "name ASC", limit, offset })
 })
 
-ipcMain.handle("get-salesman", async (event, id) => {
+handle("get-salesman", async (event, id) => {
   return queryOne("SELECT * FROM salesmen WHERE _id = ?", [id])
 })
 
-ipcMain.handle("add-salesman", async (event, s) => {
+handle("add-salesman", async (event, s) => {
   const sm = { _id: s._id || generateId(), name: s.name || "", phoneNumber: s.phoneNumber || "" }
   run("INSERT INTO salesmen(_id,name,phoneNumber) VALUES(?,?,?)", [sm._id, sm.name, sm.phoneNumber])
   return queryOne("SELECT * FROM salesmen WHERE _id = ?", [sm._id])
 })
 
-ipcMain.handle("update-salesman", async (event, s) => {
+handle("update-salesman", async (event, s) => {
   run("UPDATE salesmen SET name=?,phoneNumber=? WHERE _id=?", [s.name || "", s.phoneNumber || "", s._id])
   return 1
 })
 
-ipcMain.handle("delete-salesman", async (event, id) => {
+handle("delete-salesman", async (event, id) => {
   run("DELETE FROM salesmen WHERE _id = ?", [id])
   return 1
 })
 
-ipcMain.handle("clear-salesmen", async () => {
+handle("clear-salesmen", async () => {
   run("DELETE FROM salesmen")
   return 1
 })
 
-ipcMain.handle("import-salesmen", async (event, salesmen) => {
+handle("import-salesmen", async (event, salesmen) => {
   db.transaction(() => {
     run("DELETE FROM salesmen")
     for (const s of salesmen) {
@@ -484,48 +527,51 @@ ipcMain.handle("import-salesmen", async (event, salesmen) => {
 // ─────────────────────────────────────────────────────────────────
 // BILLS
 // ─────────────────────────────────────────────────────────────────
-ipcMain.handle("get-bills", async (event, opts) => billStore.getBills(opts || {}))
+handle("get-bills", async (event, opts) => forCurrentUser(billStore.getBills(opts || {})))
 
-ipcMain.handle("get-low-stock-products", async (event, opts = {}) => {
+handle("get-low-stock-products", async (event, opts = {}) => {
   const { threshold = 50, limit = 0, offset = 0 } = opts || {}
   const fromWhere = "FROM products WHERE hasInfiniteQuantity = 0 AND quantity <= ?"
   const params = [threshold]
-  return queryPaginated({
+  return forCurrentUser(queryPaginated({
     fromWhere,
     params,
     orderBy: "quantity ASC, productName ASC",
     limit,
     offset,
     parseRow: parseProduct,
-  })
+  }))
 })
 
-ipcMain.handle("get-dashboard-stats", async () => billStore.getDashboardStats())
+handle("get-dashboard-stats", async () => {
+  const stats = billStore.getDashboardStats()
+  return { ...stats, recentBills: forCurrentUser(stats.recentBills) }
+})
 
-ipcMain.handle("get-bill", async (event, billId) => billStore.getBill(billId))
+handle("get-bill", async (event, billId) => forCurrentUser(billStore.getBill(billId)))
 
-ipcMain.handle("get-latest-bill", async () => billStore.getLatestBill())
+handle("get-latest-bill", async () => forCurrentUser(billStore.getLatestBill()))
 
-ipcMain.handle("add-bill", async (event, bill) => billStore.addBills([bill])[0])
+handle("add-bill", async (event, bill) => forCurrentUser(billStore.addBills([bill])[0]))
 
-ipcMain.handle("add-bills", async (event, bills) => billStore.addBills(bills))
+handle("add-bills", async (event, bills) => forCurrentUser(billStore.addBills(bills)))
 
-ipcMain.handle("update-bill", async (event, bill) => {
+handle("update-bill", async (event, bill) => {
   billStore.updateBill(bill)
   return 1
 })
 
-ipcMain.handle("cancel-bill", async (event, billId) => {
+handle("cancel-bill", async (event, billId) => {
   billStore.cancelBill(billId)
   return { success: true }
 })
 
-ipcMain.handle("clear-bills", async () => {
+handle("clear-bills", async () => {
   run("DELETE FROM bills")
   return 1
 })
 
-ipcMain.handle("import-bills", async (event, bills) => {
+handle("import-bills", async (event, bills) => {
   db.transaction(() => {
     run("DELETE FROM bills")
     for (const bill of bills) {
@@ -554,34 +600,25 @@ ipcMain.handle("import-bills", async (event, bills) => {
 // ─────────────────────────────────────────────────────────────────
 // CLIENT-PRODUCT HISTORY
 // ─────────────────────────────────────────────────────────────────
-ipcMain.handle("get-client-product", async (event, query) => billStore.getClientProduct(query))
+handle("get-client-product", async (event, query) => billStore.getClientProduct(query))
 
 // ─────────────────────────────────────────────────────────────────
 // SETTINGS
 // ─────────────────────────────────────────────────────────────────
-ipcMain.handle("get-credentials", async () => {
-  const row = queryOne("SELECT data FROM settings WHERE type='credentials'")
-  if (!row) return null
-  try { return JSON.parse(row.data) } catch { return null }
-})
-
-ipcMain.handle("update-credentials", async (event, credentials) => {
-  run("INSERT OR REPLACE INTO settings(type,data) VALUES('credentials',?)", [JSON.stringify(credentials)])
-  return 1
-})
-
-ipcMain.handle("get-company-info", async () => {
+function getCompanyInfo() {
   const row = queryOne("SELECT data FROM settings WHERE type='company-info'")
   if (!row) return { companyName: "", companyAddress: "", ownerName: "", ownerPhone: "", managerName: "", managerPhone: "" }
   try { return JSON.parse(row.data) } catch { return {} }
-})
+}
 
-ipcMain.handle("update-company-info", async (event, companyInfo) => {
+handle("get-company-info", () => getCompanyInfo())
+
+handle("update-company-info", async (event, companyInfo) => {
   run("INSERT OR REPLACE INTO settings(type,data) VALUES('company-info',?)", [JSON.stringify(companyInfo)])
   return 1
 })
 
-ipcMain.handle("get-app-config", async () => {
+function getAppConfig() {
   const row = queryOne("SELECT data FROM settings WHERE type='app-config'")
   if (!row) {
     const localTz = typeof Intl !== "undefined" ? Intl.DateTimeFormat().resolvedOptions().timeZone : "UTC"
@@ -592,19 +629,38 @@ ipcMain.handle("get-app-config", async () => {
   } catch {
     return { locale: "en-GB", timezone: "UTC" }
   }
+}
+
+handle("get-app-config", () => getAppConfig())
+
+const EXPORTS = {
+  products: () => queryAll("SELECT * FROM products ORDER BY productName").map(parseProduct),
+  clients: () => queryAll("SELECT * FROM clients ORDER BY clientName").map(parseClient),
+  bills: () => billStore.getBills(),
+  fieldOfficers: () => queryAll("SELECT * FROM field_officers ORDER BY name"),
+  salesmen: () => queryAll("SELECT * FROM salesmen ORDER BY name"),
+  companyInfo: getCompanyInfo,
+  appConfig: getAppConfig,
+}
+
+/** One kind of record, or everything. Users and roles are never part of a backup. */
+handle("export-data", async (event, type) => {
+  if (type === "all") return Object.fromEntries(Object.entries(EXPORTS).map(([key, read]) => [key, read()]))
+  if (!Object.hasOwn(EXPORTS, type)) throw new Error("Unknown export type")
+  return EXPORTS[type]()
 })
 
-ipcMain.handle("import-all-data", async (event, data) => {
+handle("import-all-data", async (event, data) => {
   importJsonBackup(db, data)
   return { success: true }
 })
 
-ipcMain.handle("update-app-config", async (event, appConfig) => {
+handle("update-app-config", async (event, appConfig) => {
   run("INSERT OR REPLACE INTO settings(type,data) VALUES('app-config',?)", [JSON.stringify(appConfig)])
   return 1
 })
 
-ipcMain.handle("check-for-updates", async () => {
+handle("check-for-updates", async () => {
   try {
     if (process.env.NODE_ENV === "development") {
       return { hasUpdate: false, message: "Auto-updates are disabled in development mode." }
@@ -618,7 +674,7 @@ ipcMain.handle("check-for-updates", async () => {
   }
 })
 
-ipcMain.handle("install-update", async () => {
+handle("install-update", async () => {
   try {
     autoUpdater.quitAndInstall(true, true)
     return true
@@ -631,7 +687,7 @@ ipcMain.handle("install-update", async () => {
 // ─────────────────────────────────────────────────────────────────
 // PDF HANDLING
 // ─────────────────────────────────────────────────────────────────
-ipcMain.handle("open-pdf", async (event, pdfData) => {
+handle("open-pdf", async (event, pdfData) => {
   return new Promise((resolve, reject) => {
     try {
       const tempDir = os.tmpdir()

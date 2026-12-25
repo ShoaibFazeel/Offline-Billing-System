@@ -1,17 +1,19 @@
 "use client"
 
 import { useState, useEffect, useMemo } from "react"
-import { Link } from "react-router-dom"
 import toast from "react-hot-toast"
 import GeneratePdfButton from "./GeneratePdfButton"
 import { enableUnicodeText } from "../services/pdfUnicode"
 import SearchBar from "./SearchBar"
 import { calculateBillProfit } from "../services/billItems"
 import HiddenAmount from "./HiddenAmount"
+import PermittedLink from "./PermittedLink"
+import { useSession } from "../hooks/useSession"
 import configService from "../services/ConfigService"
 import storageService from "../services/StorageService"
 
 function Reports() {
+  const { can } = useSession()
   const getDefaultDateFilter = () => {
     const todayStr = configService.getTodayIsoDate()
 
@@ -2041,7 +2043,8 @@ function Reports() {
                           </td>
                           <td className="px-6 py-4 whitespace-nowrap text-sm text-right font-medium">
                             <div className="flex justify-end items-center gap-2">
-                              <Link
+                              <PermittedLink
+                                permission="bills"
                                 to={`/bill/${bill._id}`}
                                 className="inline-flex items-center gap-1 px-3 py-1.5 bg-blue-50 text-blue-700 hover:bg-blue-100 rounded-xl text-xs font-bold transition-colors"
                                 onClick={handleViewBill}
@@ -2051,7 +2054,7 @@ function Reports() {
                                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" />
                                 </svg>
                                 View
-                              </Link>
+                              </PermittedLink>
                               <GeneratePdfButton bill={bill} />
                             </div>
                           </td>
@@ -2078,6 +2081,7 @@ function Reports() {
               </div>
             </div>
 
+            {can("profit") && (
             <div className="bg-white rounded-2xl shadow-md border border-slate-200/80 p-4 flex flex-col sm:flex-row justify-between items-center gap-3">
               <div className="text-xs text-gray-500">
                 {profitSummary.itemsWithoutCost > 0
@@ -2089,6 +2093,7 @@ function Reports() {
                 <HiddenAmount amount={profitSummary.profit} label="profit" className="text-xl font-black text-emerald-700" />
               </div>
             </div>
+            )}
           </div>
         ) : (
           <div className="bg-white rounded-2xl shadow-md border border-slate-200/80 p-12 text-center">
@@ -2177,7 +2182,8 @@ function Reports() {
                               PKR {row.total.toLocaleString("en-PK", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                             </td>
                             <td className="px-4 py-3.5 whitespace-nowrap text-sm text-right font-medium">
-                              <Link
+                              <PermittedLink
+                                permission="bills"
                                 to={`/bill/${row.billKey}`}
                                 className="inline-flex items-center gap-1 px-3 py-1.5 bg-indigo-50 text-indigo-700 hover:bg-indigo-100 rounded-xl text-xs font-bold transition-colors"
                                 onClick={handleViewBill}
@@ -2187,7 +2193,7 @@ function Reports() {
                                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" />
                                 </svg>
                                 View
-                              </Link>
+                              </PermittedLink>
                             </td>
                           </tr>
                         ))}
@@ -2280,7 +2286,8 @@ function Reports() {
                           PKR {item.amount.toLocaleString("en-PK", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                         </td>
                         <td className="px-6 py-4 whitespace-nowrap text-sm text-right font-medium">
-                          <Link
+                          <PermittedLink
+                            permission="bills"
                             to={`/bill/${item.billId}`}
                             className="inline-flex items-center gap-1 px-3 py-1.5 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 rounded-xl text-xs font-bold transition-colors"
                             onClick={handleViewBill}
@@ -2290,7 +2297,7 @@ function Reports() {
                               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" />
                             </svg>
                             View
-                          </Link>
+                          </PermittedLink>
                         </td>
                       </tr>
                     ))}
@@ -2410,7 +2417,8 @@ function Reports() {
                           PKR {row.total.toLocaleString("en-PK", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                         </td>
                         <td className="px-4 py-3.5 whitespace-nowrap text-sm text-right font-medium">
-                          <Link
+                          <PermittedLink
+                            permission="bills"
                             to={`/bill/${row.billId}`}
                             className="inline-flex items-center gap-1 px-3 py-1.5 bg-purple-50 text-purple-700 hover:bg-purple-100 rounded-xl text-xs font-bold transition-colors"
                             onClick={handleViewBill}
@@ -2420,7 +2428,7 @@ function Reports() {
                               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" />
                             </svg>
                             View
-                          </Link>
+                          </PermittedLink>
                         </td>
                       </tr>
                     ))}

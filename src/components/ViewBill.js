@@ -6,6 +6,7 @@ import toast from "react-hot-toast"
 import { useBillFormData } from "../hooks/useBillFormData"
 import { useBillItemEditor } from "../hooks/useBillItemEditor"
 import { useRunOnce } from "../hooks/useRunOnce"
+import { useSession } from "../hooks/useSession"
 import { calculateBillTotal, findStockShortages, flattenBillItems, groupBillItems } from "../services/billItems"
 import configService from "../services/ConfigService"
 import dataService, { getBillSaveErrorMessage } from "../services/DataService"
@@ -21,6 +22,7 @@ const SOURCE_PAGE_ROUTES = { dashboard: "/", reports: "/reports" }
 function ViewBill() {
   const { id } = useParams()
   const navigate = useNavigate()
+  const { can } = useSession()
   const { clients, products, fieldOfficers, salesmen } = useBillFormData()
 
   const [bill, setBill] = useState(null)
@@ -302,7 +304,7 @@ function ViewBill() {
                 >
                   Show Disc as: <strong>{showDiscountAsAmount ? "Amount" : "%"}</strong>
                 </button>
-                {!bill.isCancelled && (
+                {!bill.isCancelled && can("bills", "write") && (
                   <button
                     onClick={() => setIsEditing(true)}
                     className="bg-blue-500 hover:bg-blue-600 text-white font-bold px-4 py-2 rounded-xl text-xs shadow-md transition-all flex items-center gap-1.5"
@@ -325,7 +327,7 @@ function ViewBill() {
                 >
                   Print PDF
                 </button>
-                {bill.isCancelled ? null : confirmingCancel ? (
+                {bill.isCancelled || !can("cancelInvoices", "write") ? null : confirmingCancel ? (
                   <div className="flex items-center gap-1">
                     <button
                       onClick={cancelInvoice}

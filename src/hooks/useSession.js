@@ -1,0 +1,42 @@
+import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react"
+import { hasLevel } from "../../services/permissions.cjs"
+import dataService from "../services/DataService"
+
+const SessionContext = createContext(null)
+
+/** The logged-in user. session is undefined while loading and null when nobody is logged in. */
+export function SessionProvider({ children }) {
+  const [session, setSession] = useState(undefined)
+
+  useEffect(() => {
+    window.api.getSession().then(setSession).catch((error) => {
+      console.error("Error loading session:", error)
+      setSession(null)
+    })
+  }, [])
+
+  // Loaded data depends on what the user may see, so it never carries over to the next login
+  const login = useCallback(async (credentials) => {
+    const nextSession = await window.api.login(credentials)
+    dataService.clearAllCache()
+    window.location.hash = "#/"
+    setSession(nextSession)
+  }, [])
+
+  const logout = useCallback(async () => {
+    await window.api.logout()
+    dataService.clearAllCache()
+    setSession(null)
+  }, [])
+
+  const updateAccount = useCallback(async (changes) => setSession(await window.api.updateOwnAccount(changes)), [])
+
+  const value = useMemo(
+    () => ({ session, login, logout, updateAccount, can: (key, level = "read") => hasLevel(session?.permissions, key, level) }),
+    [session, login, logout, updateAccount],
+  )
+
+  return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>
+}
+
+export const useSession = () => useContext(SessionContext)

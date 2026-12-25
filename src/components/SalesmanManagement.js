@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useRef } from "react"
 import toast from "react-hot-toast"
+import { useSession } from "../hooks/useSession"
 
 const emptySalesman = {
   name: "",
@@ -9,6 +10,8 @@ const emptySalesman = {
 }
 
 function SalesmanManagement() {
+  const { can } = useSession()
+  const canEdit = can("salesmen", "write")
   const [salesmen, setSalesmen] = useState([])
   const [isModalOpen, setIsModalOpen] = useState(false)
   const [currentSalesman, setCurrentSalesman] = useState(emptySalesman)
@@ -39,7 +42,7 @@ function SalesmanManagement() {
     const handleKeyDown = (e) => {
       if ((e.metaKey || e.ctrlKey) && (e.key === "a" || e.key === "A")) {
         e.preventDefault()
-        if (document.activeElement.tagName !== "INPUT" && document.activeElement.tagName !== "TEXTAREA") {
+        if (canEdit && document.activeElement.tagName !== "INPUT" && document.activeElement.tagName !== "TEXTAREA") {
           setCurrentSalesman({
             name: "",
             phoneNumber: "",
@@ -162,6 +165,7 @@ function SalesmanManagement() {
             <p className="text-blue-200 text-sm mt-0.5">Manage salesmen representatives and contact info</p>
           </div>
         </div>
+        {canEdit && (
         <button
           onClick={() => {
             setCurrentSalesman(emptySalesman)
@@ -175,6 +179,7 @@ function SalesmanManagement() {
           </svg>
           Add New Salesman
         </button>
+        )}
       </div>
 
       {/* Search Bar Card */}
@@ -211,7 +216,7 @@ function SalesmanManagement() {
               <tr>
                 <th className="px-6 py-3.5 text-left text-xs font-bold text-gray-500 uppercase tracking-wider">Salesman Name</th>
                 <th className="px-6 py-3.5 text-left text-xs font-bold text-gray-500 uppercase tracking-wider">Phone Number</th>
-                <th className="px-6 py-3.5 text-right text-xs font-bold text-gray-500 uppercase tracking-wider">Actions</th>
+                {canEdit && <th className="px-6 py-3.5 text-right text-xs font-bold text-gray-500 uppercase tracking-wider">Actions</th>}
               </tr>
             </thead>
             <tbody className="bg-white divide-y divide-gray-200">
@@ -220,6 +225,7 @@ function SalesmanManagement() {
                   <tr key={salesman._id} className="hover:bg-slate-50/80 transition-colors">
                     <td className="px-6 py-4 whitespace-nowrap text-sm font-bold text-gray-900">{salesman.name}</td>
                     <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-600 font-medium">📞 {salesman.phoneNumber}</td>
+                    {canEdit && (
                     <td className="px-6 py-4 whitespace-nowrap text-sm text-right font-medium">
                       <div className="flex justify-end items-center gap-2">
                         <button
@@ -263,6 +269,7 @@ function SalesmanManagement() {
                         )}
                       </div>
                     </td>
+                    )}
                   </tr>
                 ))
               ) : (

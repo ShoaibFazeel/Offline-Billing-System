@@ -1,7 +1,7 @@
 "use client"
 
 import { useEffect, useState } from "react"
-import { HashRouter as Router, Routes, Route, Link, useLocation } from "react-router-dom"
+import { HashRouter as Router, Navigate, Routes, Route, Link, useLocation } from "react-router-dom"
 import Dashboard from "./components/Dashboard"
 import InventoryManagement from "./components/InventoryManagement"
 import ClientManagement from "./components/ClientManagement"
@@ -14,6 +14,11 @@ import FieldOfficerManagement from "./components/FieldOfficerManagement"
 import SalesmanManagement from "./components/SalesmanManagement"
 import Reports from "./components/Reports"
 import ErrorBoundary from "./components/ErrorBoundary"
+import MyProfile from "./components/MyProfile"
+import ProfileCard from "./components/ProfileCard"
+import { LoginScreen, NewPasswordScreen } from "./components/LoginScreen"
+import { SessionProvider, useSession } from "./hooks/useSession"
+import { canOpenPage, getHomePath, hasSettingsAccess } from "./services/access"
 import { Toaster, toast } from "react-hot-toast"
 import "./index.css"
 
@@ -66,19 +71,40 @@ function App() {
 
   return (
     <ErrorBoundary>
-      <Router>
-        <AppLayout
-          sidebarOpen={sidebarOpen}
-          setSidebarOpen={setSidebarOpen}
-          pendingUpdate={pendingUpdate}
-          handleInstallPendingUpdate={handleInstallPendingUpdate}
-        />
-      </Router>
+      <SessionProvider>
+        <LoginGate>
+          <Router>
+            <AppLayout
+              sidebarOpen={sidebarOpen}
+              setSidebarOpen={setSidebarOpen}
+              pendingUpdate={pendingUpdate}
+              handleInstallPendingUpdate={handleInstallPendingUpdate}
+            />
+          </Router>
+        </LoginGate>
+      </SessionProvider>
+      <Toaster position="top-right" />
     </ErrorBoundary>
   )
 }
 
+/** Shows the app only to a logged-in user who has chosen their own password */
+function LoginGate({ children }) {
+  const { session } = useSession()
+  if (session === undefined) return null
+  if (session === null) return <LoginScreen />
+  return session.mustChangePassword ? <NewPasswordScreen /> : children
+}
+
+/** A page, or the user's first allowed page when their role cannot open this one */
+function Page({ path, children }) {
+  const { can } = useSession()
+  return canOpenPage(can, path) ? children : <Navigate to={getHomePath(can)} replace />
+}
+
 function AppLayout({ sidebarOpen, setSidebarOpen, pendingUpdate, handleInstallPendingUpdate }) {
+  const { session, can } = useSession()
+
   return (
     <div className="flex h-screen bg-slate-100 font-sans antialiased text-slate-900 overflow-hidden">
       <aside
@@ -121,9 +147,7 @@ function AppLayout({ sidebarOpen, setSidebarOpen, pendingUpdate, handleInstallPe
           <NavLink to="/reports" icon="chart-bar" label="Reports" sidebarOpen={sidebarOpen} />
         </nav>
 
-        <div className="p-3 border-t border-slate-800">
-          <NavLink to="/settings" icon="settings" label="Settings" sidebarOpen={sidebarOpen} />
-        </div>
+        <ProfileCard sidebarOpen={sidebarOpen} />
       </aside>
 
       <main className="flex-1 overflow-y-auto bg-slate-100 p-4 sm:p-6">
@@ -135,7 +159,7 @@ function AppLayout({ sidebarOpen, setSidebarOpen, pendingUpdate, handleInstallPe
                 {pendingUpdate.error ? `Update failed: ${pendingUpdate.error}` : pendingUpdate.installing ? `Installing update v${pendingUpdate.version}...` : pendingUpdate.downloaded ? `Update ready: v${pendingUpdate.version}` : `Downloading update: ${Math.round(pendingUpdate.progress)}%`}
               </span>
             </div>
-            {pendingUpdate.downloaded && (
+            {pendingUpdate.downloaded && can("application", "write") && (
               <button onClick={handleInstallPendingUpdate} disabled={pendingUpdate.installing} className="bg-white text-emerald-800 hover:bg-emerald-50 disabled:opacity-60 px-4 py-1.5 rounded-xl font-extrabold text-xs shadow transition-all">
                 {pendingUpdate.installing ? "Restarting..." : "Install & Restart"}
               </button>
@@ -144,26 +168,29 @@ function AppLayout({ sidebarOpen, setSidebarOpen, pendingUpdate, handleInstallPe
         )}
 
         <Routes>
-          <Route path="/" element={<Dashboard />} />
-          <Route path="/inventory" element={<InventoryManagement />} />
-          <Route path="/clients" element={<ClientManagement />} />
-          <Route path="/field-officers" element={<FieldOfficerManagement />} />
-          <Route path="/salesmen" element={<SalesmanManagement />} />
-          <Route path="/bill/new" element={<BillGeneration />} />
-          <Route path="/bills/bulk" element={<BulkBillGeneration />} />
-          <Route path="/bills" element={<BillHistory />} />
-          <Route path="/bill/:id" element={<ViewBill />} />
-          <Route path="/reports" element={<Reports />} />
-          <Route path="/settings" element={<Settings />} />
+          <Route path="/" element={<Page path="/"><Dashboard /></Page>} />
+          <Route path="/inventory" element={<Page path="/inventory"><InventoryManagement /></Page>} />
+          <Route path="/clients" element={<Page path="/clients"><ClientManagement /></Page>} />
+          <Route path="/field-officers" element={<Page path="/field-officers"><FieldOfficerManagement /></Page>} />
+          <Route path="/salesmen" element={<Page path="/salesmen"><SalesmanManagement /></Page>} />
+          <Route path="/bill/new" element={<Page path="/bill/new"><BillGeneration /></Page>} />
+          <Route path="/bills/bulk" element={<Page path="/bills/bulk"><BulkBillGeneration /></Page>} />
+          <Route path="/bills" element={<Page path="/bills"><BillHistory /></Page>} />
+          <Route path="/bill/:id" element={<Page path="/bills"><ViewBill /></Page>} />
+          <Route path="/reports" element={<Page path="/reports"><Reports /></Page>} />
+          <Route path="/settings" element={hasSettingsAccess(session, can) ? <Settings /> : <Navigate to={getHomePath(can)} replace />} />
+          <Route path="/profile" element={<MyProfile />} />
         </Routes>
       </main>
-      <Toaster position="top-right" />
     </div>
   )
 }
 
 function NavLink({ to, icon, label, sidebarOpen, highlight, exact }) {
   const location = useLocation()
+  const { can } = useSession()
+  if (!canOpenPage(can, to)) return null
+
   const isActive =
     location.pathname === to ||
     (!exact && to !== "/" && location.pathname.startsWith(to) &&
@@ -186,7 +213,6 @@ function NavLink({ to, icon, label, sidebarOpen, highlight, exact }) {
           {icon === "layers" && <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5" />}
           {icon === "file-text" && <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />}
           {icon === "chart-bar" && <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z" />}
-          {icon === "settings" && <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" />}
         </svg>
       </div>
       {sidebarOpen && <span className="tracking-wide font-bold">{label}</span>}

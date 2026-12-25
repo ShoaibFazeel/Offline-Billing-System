@@ -3,17 +3,22 @@
 import { useState, useEffect } from "react"
 import toast from "react-hot-toast"
 import configService from "../services/ConfigService"
-import storageService from "../services/StorageService"
 import dataService from "../services/DataService"
+import { useSession } from "../hooks/useSession"
+import RoleManager from "./RoleManager"
+
+const EXPORT_FILES = {
+  products: "products.json",
+  clients: "clients.json",
+  bills: "bills.json",
+  fieldOfficers: "field-officers.json",
+  salesmen: "salesmen.json",
+  all: "billing-system-backup.json",
+}
 
 function Settings() {
-  const [isAuthenticated, setIsAuthenticated] = useState(false)
-  const [username, setUsername] = useState("")
-  const [password, setPassword] = useState("")
-  const [activeTab, setActiveTab] = useState("account")
-  const [newUsername, setNewUsername] = useState("")
-  const [newPassword, setNewPassword] = useState("")
-  const [confirmPassword, setConfirmPassword] = useState("")
+  const { session, can } = useSession()
+  const [selectedTab, setSelectedTab] = useState(null)
   const [companyInfo, setCompanyInfo] = useState({
     companyName: "",
     companyAddress: "",
@@ -32,11 +37,6 @@ function Settings() {
 
   useEffect(() => {
     const initialize = async () => {
-      const sessionAuth = storageService.getSessionItem("isAuthenticated")
-      if (sessionAuth === "true") {
-        setIsAuthenticated(true)
-      }
-
       await Promise.all([fetchCompanyInfo(), fetchAppConfig()])
       setIsLoading(false)
     }
@@ -63,59 +63,6 @@ function Settings() {
       }
     } catch (error) {
       console.error("Error fetching app config:", error)
-    }
-  }
-
-  const handleLogin = async (e) => {
-    e.preventDefault()
-
-    try {
-      const credentials = await window.api.getCredentials()
-
-      const validUsername = credentials?.username || "admin"
-      const validPassword = credentials?.password || "admin"
-
-      if (username === validUsername && password === validPassword) {
-        setIsAuthenticated(true)
-        storageService.setSessionItem("isAuthenticated", "true")
-        toast.success("Login successful")
-      } else {
-        toast.error("Invalid username or password")
-      }
-    } catch (error) {
-      console.error("Error during login:", error)
-      toast.error("Login failed")
-    }
-  }
-
-  const handleLogout = () => {
-    setIsAuthenticated(false)
-    storageService.removeSessionItem("isAuthenticated")
-    setUsername("")
-    setPassword("")
-  }
-
-  const handleChangeCredentials = async (e) => {
-    e.preventDefault()
-
-    if (newPassword !== confirmPassword) {
-      toast.error("Passwords do not match")
-      return
-    }
-
-    try {
-      await window.api.updateCredentials({
-        username: newUsername || username,
-        password: newPassword,
-      })
-
-      toast.success("Credentials updated successfully")
-      setNewUsername("")
-      setNewPassword("")
-      setConfirmPassword("")
-    } catch (error) {
-      console.error("Error updating credentials:", error)
-      toast.error("Failed to update credentials")
     }
   }
 
@@ -241,55 +188,8 @@ function Settings() {
 
   const exportData = async (type) => {
     try {
-      let data
-      let filename
-
-      switch (type) {
-        case "products":
-          data = await window.api.getProducts()
-          filename = "products.json"
-          break
-        case "clients":
-          data = await window.api.getClients()
-          filename = "clients.json"
-          break
-        case "bills":
-          data = await window.api.getBills()
-          filename = "bills.json"
-          break
-        case "fieldOfficers":
-          data = await window.api.getFieldOfficers()
-          filename = "field-officers.json"
-          break
-        case "salesmen":
-          data = await window.api.getSalesmen()
-          filename = "salesmen.json"
-          break
-        case "all":
-          const products = await window.api.getProducts()
-          const clients = await window.api.getClients()
-          const bills = await window.api.getBills()
-          const fieldOfficers = await window.api.getFieldOfficers()
-          const salesmen = await window.api.getSalesmen()
-          const companyInfo = await window.api.getCompanyInfo()
-          const credentials = await window.api.getCredentials()
-          const appConfig = await window.api.getAppConfig()
-
-          data = {
-            products,
-            clients,
-            bills,
-            fieldOfficers,
-            salesmen,
-            companyInfo,
-            credentials,
-            appConfig,
-          }
-          filename = "billing-system-backup.json"
-          break
-        default:
-          return
-      }
+      const filename = EXPORT_FILES[type]
+      const data = await window.api.exportData(type)
 
       const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" })
       const url = URL.createObjectURL(blob)
@@ -384,84 +284,15 @@ function Settings() {
     )
   }
 
-  if (!isAuthenticated) {
-    return (
-      <div className="max-w-7xl mx-auto pb-12 px-2 sm:px-4">
-        {/* Top Header */}
-        <div className="mb-8 bg-gradient-to-r from-blue-700 via-blue-800 to-indigo-900 rounded-2xl shadow-xl p-6 text-white flex items-center gap-3">
-          <div className="p-2.5 bg-white/10 backdrop-blur-md rounded-xl border border-white/10">
-            <svg className="w-7 h-7 text-blue-200" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" />
-            </svg>
-          </div>
-          <div>
-            <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight">Application Settings</h1>
-            <p className="text-blue-200 text-sm mt-0.5">Authenticate to access configuration options</p>
-          </div>
-        </div>
-
-        {/* Login Card */}
-        <div className="flex justify-center">
-          <div className="bg-white rounded-2xl shadow-xl border border-slate-200 p-8 w-full max-w-md">
-            <div className="text-center mb-6">
-              <div className="w-16 h-16 bg-blue-50 rounded-2xl flex items-center justify-center mx-auto mb-4 border border-blue-100">
-                <svg className="w-8 h-8 text-blue-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />
-                </svg>
-              </div>
-              <h2 className="text-xl font-extrabold text-gray-900">Settings Access</h2>
-              <p className="text-sm text-gray-500 mt-1">Enter your credentials to continue</p>
-            </div>
-
-            <form onSubmit={handleLogin} className="space-y-4">
-              <div>
-                <label htmlFor="username" className="block text-xs font-bold uppercase tracking-wider text-gray-700 mb-1.5">
-                  Username
-                </label>
-                <input
-                  id="username"
-                  type="text"
-                  value={username}
-                  onChange={(e) => setUsername(e.target.value)}
-                  className="w-full p-2.5 bg-slate-50 border border-gray-300 rounded-xl text-sm font-medium focus:ring-2 focus:ring-blue-500"
-                  required
-                />
-              </div>
-              <div>
-                <label htmlFor="password" className="block text-xs font-bold uppercase tracking-wider text-gray-700 mb-1.5">
-                  Password
-                </label>
-                <input
-                  id="password"
-                  type="password"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  className="w-full p-2.5 bg-slate-50 border border-gray-300 rounded-xl text-sm font-medium focus:ring-2 focus:ring-blue-500"
-                  required
-                />
-              </div>
-              <button
-                type="submit"
-                className="w-full bg-blue-600 hover:bg-blue-700 text-white font-bold py-2.5 rounded-xl shadow-md transition-all"
-              >
-                Login to Settings
-              </button>
-              <p className="text-xs text-gray-400 text-center">Default credentials: admin / admin</p>
-            </form>
-          </div>
-        </div>
-      </div>
-    )
-  }
-
   const tabs = [
-    { id: "account", label: "Account", icon: "M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" },
-    { id: "company", label: "Company", icon: "M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4" },
-    { id: "database", label: "Database", icon: "M4 7v10c0 2.21 3.582 4 8 4s8-1.79 8-4V7M4 7c0 2.21 3.582 4 8 4s8-1.79 8-4M4 7c0-2.21 3.582-4 8-4s8 1.79 8 4" },
-    { id: "backup", label: "Backup & Restore", icon: "M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" },
-    { id: "application", label: "Application", icon: "M9.75 17L9 20l-1 1h8l-1-1-.75-3M3 13h18M5 17h14a2 2 0 002-2V5a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z" },
-    { id: "updates", label: "Updates", icon: "M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" },
-  ]
+    { id: "roles", label: "Manage Roles", allowed: session.isAdmin, icon: "M17 20h5v-2a4 4 0 00-5-3.87M9 20H4v-2a4 4 0 015-3.87m0 0a5 5 0 016 0M15 7a3 3 0 11-6 0 3 3 0 016 0z" },
+    { id: "company", label: "Company", allowed: can("company"), icon: "M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4" },
+    { id: "database", label: "Database", allowed: can("clearData", "write"), icon: "M4 7v10c0 2.21 3.582 4 8 4s8-1.79 8-4V7M4 7c0 2.21 3.582 4 8 4s8-1.79 8-4M4 7c0-2.21 3.582-4 8-4s8 1.79 8 4" },
+    { id: "backup", label: "Backup & Restore", allowed: can("backup"), icon: "M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" },
+    { id: "application", label: "Application", allowed: can("application"), icon: "M9.75 17L9 20l-1 1h8l-1-1-.75-3M3 13h18M5 17h14a2 2 0 002-2V5a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z" },
+    { id: "updates", label: "Updates", allowed: can("application", "write"), icon: "M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" },
+  ].filter((tab) => tab.allowed)
+  const activeTab = selectedTab || tabs[0].id
 
   return (
     <div className="max-w-7xl mx-auto pb-12 px-2 sm:px-4">
@@ -475,18 +306,9 @@ function Settings() {
           </div>
           <div>
             <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight">Application Settings</h1>
-            <p className="text-blue-200 text-sm mt-0.5">Configure company info, account credentials, and system preferences</p>
+            <p className="text-blue-200 text-sm mt-0.5">Configure roles, company info, and system preferences</p>
           </div>
         </div>
-        <button
-          onClick={handleLogout}
-          className="flex items-center gap-2 bg-white/10 hover:bg-white/20 text-white border border-white/20 font-bold px-4 py-2 rounded-xl text-xs transition-all"
-        >
-          <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1" />
-          </svg>
-          Logout
-        </button>
       </div>
 
       <div className="bg-white rounded-2xl shadow-md border border-slate-200/80 overflow-hidden">
@@ -500,7 +322,7 @@ function Settings() {
                   ? "bg-white text-blue-700 border-b-2 border-blue-600 shadow-sm"
                   : "text-gray-500 hover:text-gray-800 hover:bg-gray-100"
               }`}
-              onClick={() => setActiveTab(tab.id)}
+              onClick={() => setSelectedTab(tab.id)}
             >
               <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d={tab.icon} />
@@ -511,62 +333,7 @@ function Settings() {
         </div>
 
         <div className="p-6 sm:p-8">
-          {/* ACCOUNT TAB */}
-          {activeTab === "account" && (
-            <div className="max-w-md">
-              <div className="mb-6 pb-4 border-b border-gray-100">
-                <h2 className="text-lg font-extrabold text-gray-900">Change Login Credentials</h2>
-                <p className="text-xs text-gray-500 mt-1">Update your admin username and password</p>
-              </div>
-              <form onSubmit={handleChangeCredentials} className="space-y-4">
-                <div>
-                  <label htmlFor="newUsername" className="block text-xs font-bold uppercase tracking-wider text-gray-700 mb-1.5">
-                    New Username
-                  </label>
-                  <input
-                    id="newUsername"
-                    type="text"
-                    value={newUsername}
-                    onChange={(e) => setNewUsername(e.target.value)}
-                    className="w-full p-2.5 bg-slate-50 border border-gray-300 rounded-xl text-sm font-medium focus:ring-2 focus:ring-blue-500"
-                    placeholder="Leave blank to keep current username"
-                  />
-                </div>
-                <div>
-                  <label htmlFor="newPassword" className="block text-xs font-bold uppercase tracking-wider text-gray-700 mb-1.5">
-                    New Password
-                  </label>
-                  <input
-                    id="newPassword"
-                    type="password"
-                    value={newPassword}
-                    onChange={(e) => setNewPassword(e.target.value)}
-                    className="w-full p-2.5 bg-slate-50 border border-gray-300 rounded-xl text-sm font-medium focus:ring-2 focus:ring-blue-500"
-                    required
-                  />
-                </div>
-                <div>
-                  <label htmlFor="confirmPassword" className="block text-xs font-bold uppercase tracking-wider text-gray-700 mb-1.5">
-                    Confirm New Password
-                  </label>
-                  <input
-                    id="confirmPassword"
-                    type="password"
-                    value={confirmPassword}
-                    onChange={(e) => setConfirmPassword(e.target.value)}
-                    className="w-full p-2.5 bg-slate-50 border border-gray-300 rounded-xl text-sm font-medium focus:ring-2 focus:ring-blue-500"
-                    required
-                  />
-                </div>
-                <button
-                  type="submit"
-                  className="bg-blue-600 hover:bg-blue-700 text-white font-bold py-2.5 px-6 rounded-xl shadow-md transition-all text-sm"
-                >
-                  Update Credentials
-                </button>
-              </form>
-            </div>
-          )}
+          {activeTab === "roles" && <RoleManager />}
 
           {/* COMPANY TAB */}
           {activeTab === "company" && (
@@ -575,7 +342,8 @@ function Settings() {
                 <h2 className="text-lg font-extrabold text-gray-900">Company Information</h2>
                 <p className="text-xs text-gray-500 mt-1">This info will appear on all generated invoices and reports</p>
               </div>
-              <form onSubmit={saveCompanyInfo} className="space-y-4">
+              <form onSubmit={saveCompanyInfo}>
+                <fieldset disabled={!can("company", "write")} className="space-y-4">
                 <div>
                   <label htmlFor="companyName" className="block text-xs font-bold uppercase tracking-wider text-gray-700 mb-1.5">
                     Company Name *
@@ -662,12 +430,15 @@ function Settings() {
                     />
                   </div>
                 </div>
+                {can("company", "write") && (
                 <button
                   type="submit"
                   className="bg-blue-600 hover:bg-blue-700 text-white font-bold py-2.5 px-6 rounded-xl shadow-md transition-all text-sm"
                 >
                   Save Company Information
                 </button>
+                )}
+                </fieldset>
               </form>
             </div>
           )}
@@ -754,6 +525,7 @@ function Settings() {
                   </div>
                 </div>
 
+                {can("backup", "write") && (
                 <div className="p-5 bg-emerald-50 border border-emerald-200 rounded-2xl">
                   <h3 className="text-sm font-extrabold text-emerald-900 mb-1">Import Data</h3>
                   <p className="text-xs text-emerald-700 mb-4">Import from previously exported JSON files. This will replace your current data.</p>
@@ -781,6 +553,7 @@ function Settings() {
                     </button>
                   </div>
                 </div>
+                )}
               </div>
             </div>
           )}
@@ -792,7 +565,8 @@ function Settings() {
                 <h2 className="text-lg font-extrabold text-gray-900">Application Settings</h2>
                 <p className="text-xs text-gray-500 mt-1">Configure locale, timezone, and regional formatting preferences</p>
               </div>
-              <form onSubmit={saveAppConfig} className="space-y-5">
+              <form onSubmit={saveAppConfig}>
+                <fieldset disabled={!can("application", "write")} className="space-y-5">
                 <div>
                   <label htmlFor="locale" className="block text-xs font-bold uppercase tracking-wider text-gray-700 mb-1.5">
                     Date & Time Locale
@@ -864,12 +638,15 @@ function Settings() {
                   </p>
                 </div>
 
+                {can("application", "write") && (
                 <button
                   type="submit"
                   className="bg-blue-600 hover:bg-blue-700 text-white font-bold py-2.5 px-6 rounded-xl shadow-md transition-all text-sm"
                 >
                   Save Application Settings
                 </button>
+                )}
+                </fieldset>
               </form>
             </div>
           )}

@@ -12,7 +12,7 @@ function importAllData(db, data) {
       throw new Error(`Backup collection '${key}' must be an array`)
     }
   }
-  for (const key of ["companyInfo", "credentials", "appConfig"]) {
+  for (const key of ["companyInfo", "appConfig"]) {
     if (data[key] !== undefined && (!data[key] || typeof data[key] !== "object" || Array.isArray(data[key]))) {
       throw new Error(`Backup ${key} is invalid`)
     }
@@ -97,7 +97,7 @@ function importAllData(db, data) {
     }
 
     const insertSetting = db.prepare("INSERT OR REPLACE INTO settings(type,data) VALUES(?,?)")
-    for (const [key, value] of [["company-info", data.companyInfo], ["credentials", data.credentials], ["app-config", data.appConfig]]) {
+    for (const [key, value] of [["company-info", data.companyInfo], ["app-config", data.appConfig]]) {
       if (value !== undefined) insertSetting.run(key, JSON.stringify(value))
     }
   })()
