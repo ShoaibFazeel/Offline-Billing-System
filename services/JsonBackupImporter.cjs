@@ -1,4 +1,7 @@
-function importAllData(db, data, { generateId, ensureItemsHaveIds, toIsoDate }) {
+const { ensureItemsHaveIds, generateId } = require("./BillStore.cjs")
+const { toBillDate, toIsoDate } = require("./billDates.cjs")
+
+function importAllData(db, data) {
   const requiredCollections = ["products", "clients", "bills", "fieldOfficers", "salesmen"]
   if (!data || typeof data !== "object" || requiredCollections.some((key) => !Array.isArray(data[key]))) {
     throw new Error("Backup file is missing one or more required data collections")
@@ -26,7 +29,7 @@ function importAllData(db, data, { generateId, ensureItemsHaveIds, toIsoDate }) 
     for (const product of data.products) {
       insertProduct.run(
         product._id || generateId(), product.productName || "", Number(product.productPrice) || 0,
-        Number(product.purchasePrice != null ? product.purchasePrice : product.productPrice) || 0,
+        Number(product.purchasePrice) || 0,
         Number(product.quantity) || 0, product.hasInfiniteQuantity === false ? 0 : 1,
         product.companyName || "", product.containerSize || "", product.batchNumber || "", product.codeNumber || ""
       )
@@ -54,14 +57,14 @@ function importAllData(db, data, { generateId, ensureItemsHaveIds, toIsoDate }) 
 
     const sortedBills = [...data.bills].sort((a, b) => String(a.billDate || "").localeCompare(String(b.billDate || "")))
     const insertBill = db.prepare(
-      "INSERT INTO bills(_id,billId,clientId,clientName,clientAddress,fieldOfficerId,salesmanId,billDate,totalAmount,items) VALUES(?,?,?,?,?,?,?,?,?,?)"
+      "INSERT INTO bills(_id,billId,clientId,clientName,clientAddress,fieldOfficerId,salesmanId,billDate,totalAmount,items,isCancelled) VALUES(?,?,?,?,?,?,?,?,?,?,?)"
     )
     for (const bill of sortedBills) {
       const items = ensureItemsHaveIds(Array.isArray(bill.items) ? bill.items : [])
       insertBill.run(
         bill._id || String(bill.billId || generateId()), bill.billId || null, bill.clientId || "",
         bill.clientName || "", bill.clientAddress || "", bill.fieldOfficerId || "", bill.salesmanId || "",
-        bill.billDate ? toIsoDate(bill.billDate) : "", Number(bill.totalAmount) || 0, JSON.stringify(items)
+        toBillDate(bill.billDate), Number(bill.totalAmount) || 0, JSON.stringify(items), bill.isCancelled ? 1 : 0
       )
     }
 
@@ -81,6 +84,7 @@ function importAllData(db, data, { generateId, ensureItemsHaveIds, toIsoDate }) 
         "INSERT OR REPLACE INTO client_products(_id,clientId,productId,rate,discount,extraDiscount,lastUsed) VALUES(?,?,?,?,?,?,?)"
       )
       for (const bill of sortedBills) {
+        if (bill.isCancelled) continue
         for (const item of Array.isArray(bill.items) ? bill.items : []) {
           if (item.isBonus || !bill.clientId || !item.productId) continue
           upsertHistory.run(

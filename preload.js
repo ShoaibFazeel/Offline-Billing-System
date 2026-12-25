@@ -3,7 +3,6 @@ const { contextBridge, ipcRenderer } = require("electron")
 // Expose protected methods that allow the renderer process to use
 // the ipcRenderer without exposing the entire object
 contextBridge.exposeInMainWorld("api", {
-  appVersion: process.env.npm_package_version || "1.0.0",
   // Products
   getProducts: (opts) => ipcRenderer.invoke("get-products", opts),
   getLowStockProducts: (opts) => ipcRenderer.invoke("get-low-stock-products", opts),
@@ -11,7 +10,6 @@ contextBridge.exposeInMainWorld("api", {
   addProduct: (product) => ipcRenderer.invoke("add-product", product),
   updateProduct: (product) => ipcRenderer.invoke("update-product", product),
   importProducts: (products) => ipcRenderer.invoke("import-products", products),
-  updateExistingProductsPurchasePrice: () => ipcRenderer.invoke("update-existing-products-purchase-price"),
 
   // Clients
   getClients: (opts) => ipcRenderer.invoke("get-clients", opts),
@@ -46,7 +44,7 @@ contextBridge.exposeInMainWorld("api", {
   addBill: (bill) => ipcRenderer.invoke("add-bill", bill),
   addBills: (bills) => ipcRenderer.invoke("add-bills", bills),
   updateBill: (bill) => ipcRenderer.invoke("update-bill", bill),
-  deleteBill: (billId) => ipcRenderer.invoke("delete-bill", billId),
+  cancelBill: (billId) => ipcRenderer.invoke("cancel-bill", billId),
   importBills: (bills) => ipcRenderer.invoke("import-bills", bills),
 
   // Dashboard
@@ -72,7 +70,6 @@ contextBridge.exposeInMainWorld("api", {
   // Application Configuration
   getAppConfig: () => ipcRenderer.invoke("get-app-config"),
   updateAppConfig: (config) => ipcRenderer.invoke("update-app-config", config),
-  getDataRestoreStatus: () => ipcRenderer.invoke("get-data-restore-status"),
   importAllData: (data) => ipcRenderer.invoke("import-all-data", data),
 
   // Auto-updates

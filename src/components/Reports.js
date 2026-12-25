@@ -6,6 +6,8 @@ import toast from "react-hot-toast"
 import GeneratePdfButton from "./GeneratePdfButton"
 import { enableUnicodeText } from "../services/pdfUnicode"
 import SearchBar from "./SearchBar"
+import { calculateBillProfit } from "../services/billItems"
+import HiddenAmount from "./HiddenAmount"
 import configService from "../services/ConfigService"
 import storageService from "../services/StorageService"
 
@@ -153,6 +155,7 @@ function Reports() {
         const billsData = await window.api.getBills({
           fromDate: activeDateFilter.from,
           toDate: activeDateFilter.to,
+          excludeCancelled: true,
         })
         setBills(Array.isArray(billsData) ? billsData : billsData?.data || [])
       } else {
@@ -349,24 +352,6 @@ function Reports() {
   const getClientName = (clientId) => {
     const client = getClient(clientId)
     return client ? client.clientName : "Unknown"
-  }
-
-  // Calculate profit for a bill
-  const calculateBillProfit = (bill) => {
-    if (!bill.items || !Array.isArray(bill.items)) return 0
-
-    return bill.items.reduce((totalProfit, item) => {
-      if (item.isBonus) return totalProfit
-
-      const product = products.find((p) => p._id === item.productId)
-      if (!product) return totalProfit
-
-      const purchasePrice = product.purchasePrice || 0
-      const salePrice = item.total || 0
-      const itemCost = purchasePrice * (item.quantity || 0)
-
-      return totalProfit + (salePrice - itemCost)
-    }, 0)
   }
 
   // ─────────────────────────────────────────────────────────────────
@@ -705,7 +690,6 @@ function Reports() {
           groupName: address,
           bills,
           totalAmount: bills.reduce((sum, bill) => sum + (bill.totalAmount || 0), 0),
-          totalProfit: bills.reduce((sum, bill) => sum + calculateBillProfit(bill), 0),
         }))
     } else if (groupBy === "client") {
       const groups = {}
@@ -725,7 +709,6 @@ function Reports() {
           groupName: clientName,
           bills,
           totalAmount: bills.reduce((sum, bill) => sum + (bill.totalAmount || 0), 0),
-          totalProfit: bills.reduce((sum, bill) => sum + calculateBillProfit(bill), 0),
         }))
     } else if (groupBy === "date") {
       const groups = {}
@@ -747,7 +730,6 @@ function Reports() {
           groupName: monthYear,
           bills,
           totalAmount: bills.reduce((sum, bill) => sum + (bill.totalAmount || 0), 0),
-          totalProfit: bills.reduce((sum, bill) => sum + calculateBillProfit(bill), 0),
         }))
     }
 
@@ -757,6 +739,17 @@ function Reports() {
   const calculateGrandTotal = useMemo(() => {
     return filteredBills.reduce((total, bill) => total + (bill.totalAmount || 0), 0)
   }, [filteredBills])
+
+  const profitSummary = useMemo(() => {
+    const productsById = new Map(products.map((product) => [product._id, product]))
+    return filteredBills.reduce(
+      (summary, bill) => {
+        const { profit, itemsWithoutCost } = calculateBillProfit(bill, productsById)
+        return { profit: summary.profit + profit, itemsWithoutCost: summary.itemsWithoutCost + itemsWithoutCost }
+      },
+      { profit: 0, itemsWithoutCost: 0 },
+    )
+  }, [filteredBills, products])
 
   // Helper function to draw wrapped text
   const drawWrappedText = (page, text, x, y, maxWidth, font, fontSize, color, lineHeightMultiplier = 1.2) => {
@@ -2082,6 +2075,18 @@ function Reports() {
                 <div className="text-xl font-black text-gray-900">
                   PKR {calculateGrandTotal.toLocaleString("en-PK", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                 </div>
+              </div>
+            </div>
+
+            <div className="bg-white rounded-2xl shadow-md border border-slate-200/80 p-4 flex flex-col sm:flex-row justify-between items-center gap-3">
+              <div className="text-xs text-gray-500">
+                {profitSummary.itemsWithoutCost > 0
+                  ? `${profitSummary.itemsWithoutCost} sold item${profitSummary.itemsWithoutCost === 1 ? " has" : "s have"} no purchase price and ${profitSummary.itemsWithoutCost === 1 ? "is" : "are"} left out of the profit. Add purchase prices in Inventory.`
+                  : "Sales minus the purchase price of everything sold, including bonus items."}
+              </div>
+              <div className="flex items-center gap-3">
+                <span className="text-xs font-bold text-gray-500 uppercase tracking-wider">Profit</span>
+                <HiddenAmount amount={profitSummary.profit} label="profit" className="text-xl font-black text-emerald-700" />
               </div>
             </div>
           </div>

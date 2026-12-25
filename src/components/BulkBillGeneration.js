@@ -1,225 +1,84 @@
 "use client"
 
-import { Fragment, useState, useEffect, useRef, useMemo, useCallback } from "react"
-import { useNavigate, Link } from "react-router-dom"
+import { useEffect, useMemo, useRef, useState } from "react"
+import { Link } from "react-router-dom"
 import toast from "react-hot-toast"
-import { useDropdownData } from "../hooks/useLazyData"
-import dataService, { getBillSaveErrorMessage } from "../services/DataService"
-import {
-  BillItemCard,
-  ClearListButton,
-  LastQuantityButton,
-  ProductDetails,
-  ProductPrices,
-  useLastPurchase,
-} from "./BillItemHelpers"
+import { useBillFormData } from "../hooks/useBillFormData"
+import { useBillItemEditor } from "../hooks/useBillItemEditor"
+import { useRunOnce } from "../hooks/useRunOnce"
+import { calculateBillTotal, findStockShortages, flattenBillItems } from "../services/billItems"
 import configService from "../services/ConfigService"
+import dataService, { getBillSaveErrorMessage } from "../services/DataService"
+import { ClearListButton } from "./BillItemHelpers"
+import BillItemModal from "./BillItemModal"
+import BillItemsTable from "./BillItemsTable"
+import { ClientPicker, PersonPicker } from "./SearchPicker"
 
-function generateUniqueId() {
-  return `item_${Date.now()}_${Math.random().toString(36).slice(2, 11)}`
-}
-
-function calculateItemTotal(quantity, rate, discount = 0, extraDiscount = 0) {
-  const afterDiscount = Number(quantity || 0) * Number(rate || 0) * (1 - Number(discount || 0) / 100)
-  const finalTotal = afterDiscount * (1 - Number(extraDiscount || 0) / 100)
-  return Math.round(finalTotal * 100) / 100
-}
-
-function emptyProductItem() {
-  return {
-    id: Date.now(),
-    _id: generateUniqueId(),
-    productId: "",
-    productName: "",
-    companyName: "",
-    containerSize: "",
-    batchNumber: "",
-    codeNumber: "",
-    quantity: 1,
-    rate: 0,
-    discount: 0,
-    extraDiscount: 0,
-    total: 0,
-    isBonus: false,
-    bonusItems: [],
-  }
-}
+const PICKER_INPUT_CLASS =
+  "w-full px-3.5 py-2.5 bg-slate-50 border border-gray-300 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-blue-500 text-sm font-semibold transition-all"
 
 export default function BulkBillGeneration() {
-  // Data loaded once & cached
-  const { data: clients, refresh: refreshClients } = useDropdownData("clients")
-  const { data: products, refresh: refreshProducts } = useDropdownData("products")
-  const { data: fieldOfficers, refresh: refreshFieldOfficers } = useDropdownData("fieldOfficers")
-  const { data: salesmen, refresh: refreshSalesmen } = useDropdownData("salesmen")
+  const { clients, products, fieldOfficers, salesmen } = useBillFormData()
 
   // Shared batch params
   const [billDate, setBillDate] = useState(configService.getTodayIsoDate())
   const [selectedFieldOfficer, setSelectedFieldOfficer] = useState(null)
   const [selectedSalesman, setSelectedSalesman] = useState(null)
-  const [fieldOfficerSearchTerm, setFieldOfficerSearchTerm] = useState("")
-  const [salesmanSearchTerm, setSalesmanSearchTerm] = useState("")
-  const [selectedFieldOfficerIndex, setSelectedFieldOfficerIndex] = useState(-1)
-  const [selectedSalesmanIndex, setSelectedSalesmanIndex] = useState(-1)
 
   // Batch queue
   const [queuedBills, setQueuedBills] = useState([])
   const [editingBillIndex, setEditingBillIndex] = useState(null)
   const [isBillModalOpen, setIsBillModalOpen] = useState(false)
-  const [isSavingBatch, setIsSavingBatch] = useState(false)
+  const [isSavingBatch, runOnce] = useRunOnce()
   const [savedBatchResult, setSavedBatchResult] = useState(null)
   const [confirmationDialog, setConfirmationDialog] = useState(null)
 
   // Bill composer (inside modal)
   const [currentBillClient, setCurrentBillClient] = useState(null)
-  const [clientSearchTerm, setClientSearchTerm] = useState("")
-  const [selectedClientIndex, setSelectedClientIndex] = useState(-1)
   const [currentBillItems, setCurrentBillItems] = useState([])
-  const [billTotal, setBillTotal] = useState(0)
-
-  // Product modal (mirrors BillGeneration)
-  const [isProductModalOpen, setIsProductModalOpen] = useState(false)
-  const [editingItemIndex, setEditingItemIndex] = useState(null)
-  const [addedItemsSearchTerm, setAddedItemsSearchTerm] = useState("")
-  const [currentItem, setCurrentItem] = useState(emptyProductItem())
-  const lastPurchase = useLastPurchase(currentBillClient?._id, currentItem.productId)
-  const [productSearchTerm, setProductSearchTerm] = useState("")
-  const [showProductDropdown, setShowProductDropdown] = useState(false)
-  const [selectedProductIndex, setSelectedProductIndex] = useState(-1)
-  const [bonusProductSearchTerms, setBonusProductSearchTerms] = useState({})
-  const [showBonusProductDropdowns, setShowBonusProductDropdowns] = useState({})
-  const [selectedBonusProductIndex, setSelectedBonusProductIndex] = useState({})
+  const billTotal = calculateBillTotal(currentBillItems)
 
   // Refs
   const fieldOfficerSearchRef = useRef(null)
   const salesmanSearchRef = useRef(null)
   const clientSearchRef = useRef(null)
-  const productSearchRef = useRef(null)
-  const bonusProductSearchRefs = useRef({})
   const addProductButtonRef = useRef(null)
-  const fieldOfficerDropdownRef = useRef(null)
-  const salesmanDropdownRef = useRef(null)
-  const clientDropdownRef = useRef(null)
-  const productDropdownRef = useRef(null)
-  const bonusProductDropdownRefs = useRef({})
   const confirmationButtonRef = useRef(null)
   const confirmationReturnFocusRef = useRef(null)
 
-  // Register cache callbacks
-  useEffect(() => {
-    dataService.registerRefreshCallback("products", refreshProducts)
-    dataService.registerRefreshCallback("clients", refreshClients)
-    dataService.registerRefreshCallback("fieldOfficers", refreshFieldOfficers)
-    dataService.registerRefreshCallback("salesmen", refreshSalesmen)
-    return () => {
-      dataService.unregisterRefreshCallback("products", refreshProducts)
-      dataService.unregisterRefreshCallback("clients", refreshClients)
-      dataService.unregisterRefreshCallback("fieldOfficers", refreshFieldOfficers)
-      dataService.unregisterRefreshCallback("salesmen", refreshSalesmen)
-    }
-  }, [refreshProducts, refreshClients, refreshFieldOfficers, refreshSalesmen])
+  const editor = useBillItemEditor({
+    items: currentBillItems,
+    onItemsChange: setCurrentBillItems,
+    products,
+    clientId: currentBillClient?._id,
+    returnFocusRef: addProductButtonRef,
+  })
 
-  // Recalculate bill total when items change
+  // Registered on every render, so the shortcuts always act on what is on screen
   useEffect(() => {
-    const total = currentBillItems.reduce((sum, item) => (!item.isBonus ? sum + Number(item.total || 0) : sum), 0)
-    setBillTotal(Math.round(total * 100) / 100)
-  }, [currentBillItems])
-
-  // Auto-focus product search when modal opens
-  useEffect(() => {
-    if (isProductModalOpen) {
-      setTimeout(() => { if (productSearchRef.current) productSearchRef.current.focus() }, 150)
-    }
-  }, [isProductModalOpen])
-
-  // Click-outside: close all dropdowns
-  useEffect(() => {
-    const handleClickOutside = (event) => {
-      if (fieldOfficerDropdownRef.current && !fieldOfficerDropdownRef.current.contains(event.target) &&
-          fieldOfficerSearchRef.current && !fieldOfficerSearchRef.current.contains(event.target)) {
-        setFieldOfficerSearchTerm("")
-      }
-      if (salesmanDropdownRef.current && !salesmanDropdownRef.current.contains(event.target) &&
-          salesmanSearchRef.current && !salesmanSearchRef.current.contains(event.target)) {
-        setSalesmanSearchTerm("")
-      }
-      if (clientDropdownRef.current && !clientDropdownRef.current.contains(event.target) &&
-          clientSearchRef.current && !clientSearchRef.current.contains(event.target)) {
-        setClientSearchTerm("")
-      }
-      if (productDropdownRef.current && !productDropdownRef.current.contains(event.target) &&
-          productSearchRef.current && !productSearchRef.current.contains(event.target)) {
-        setShowProductDropdown(false)
-      }
-      Object.keys(bonusProductDropdownRefs.current).forEach((key) => {
-        const dr = bonusProductDropdownRefs.current[key]
-        const ir = bonusProductSearchRefs.current[key]
-        if (dr && !dr.contains(event.target) && ir && !ir.contains(event.target)) {
-          setShowBonusProductDropdowns((prev) => ({ ...prev, [key]: false }))
-        }
-      })
-    }
-    document.addEventListener("mousedown", handleClickOutside)
-    return () => document.removeEventListener("mousedown", handleClickOutside)
-  }, [])
-
-  // Keyboard shortcuts inside product modal
-  useEffect(() => {
-    const handleKeyDown = (e) => {
-      const modifierPressed = e.ctrlKey || e.metaKey
-
+    const handleKeyDown = (event) => {
       if (confirmationDialog) {
-        if (e.key === "Escape") {
-          e.preventDefault()
+        if (event.key === "Escape") {
+          event.preventDefault()
           setConfirmationDialog(null)
         }
         return
       }
+      if (editor.handleShortcut(event)) return
+      if (editor.isOpen || (!event.ctrlKey && !event.metaKey)) return
 
-      if (e.key === "Escape" && isProductModalOpen) { e.preventDefault(); closeProductModal(); return }
-      if (modifierPressed && e.shiftKey && e.key.toLowerCase() === "a" && isBillModalOpen && !isProductModalOpen) {
-        e.preventDefault(); openAddProductModal(); return
-      }
-      if (modifierPressed && e.shiftKey && e.key.toLowerCase() === "b" && !isBillModalOpen && !isProductModalOpen) {
-        e.preventDefault(); openNewBillModal(); return
-      }
-      if (modifierPressed && e.shiftKey && e.key === "Enter" && isProductModalOpen) {
-        e.preventDefault(); closeProductModal(); return
-      }
-      if (modifierPressed && !e.shiftKey && e.key.toLowerCase() === "s" && !isBillModalOpen && !isProductModalOpen) {
-        e.preventDefault()
-        if (queuedBills.length > 0) handleSaveAllBills()
-        return
-      }
-      if (modifierPressed && !e.shiftKey && e.key === "Enter") {
-        if (isProductModalOpen && currentItem.productId) { e.preventDefault(); addCurrentItemToBill() }
-        else if (isBillModalOpen && !isProductModalOpen) { e.preventDefault(); handleDoneCurrentBill() }
-      } else if (modifierPressed && !e.shiftKey && e.key.toLowerCase() === "b") {
-        if (isProductModalOpen) {
-          e.preventDefault()
-          if (currentItem.productId) addBonusItem()
-          else toast.error("Please select a product first before adding a bonus item")
-        }
-      }
+      const shortcut = `${event.shiftKey ? "shift+" : ""}${event.key.toLowerCase()}`
+      const actions = isBillModalOpen
+        ? { "shift+a": openProductWindow, enter: handleDoneCurrentBill }
+        : { "shift+b": openNewBillModal, s: () => queuedBills.length > 0 && handleSaveAllBills() }
+      if (!actions[shortcut]) return
+      event.preventDefault()
+      actions[shortcut]()
     }
+
     window.addEventListener("keydown", handleKeyDown)
     return () => window.removeEventListener("keydown", handleKeyDown)
-  }, [
-    currentItem,
-    currentBillClient,
-    currentBillItems,
-    billDate,
-    editingBillIndex,
-    queuedBills,
-    products,
-    batchStats,
-    selectedFieldOfficer,
-    selectedSalesman,
-    isSavingBatch,
-    confirmationDialog,
-    isBillModalOpen,
-    isProductModalOpen,
-    editingItemIndex,
-  ])
+  })
 
   useEffect(() => {
     if (confirmationDialog) {
@@ -241,298 +100,22 @@ export default function BulkBillGeneration() {
     action?.()
   }
 
-  // Scroll selected dropdown item into view
-  useEffect(() => {
-    if (selectedClientIndex >= 0 && clientDropdownRef.current) {
-      const el = clientDropdownRef.current.children[selectedClientIndex]
-      if (el) el.scrollIntoView({ block: "nearest", behavior: "smooth" })
-    }
-  }, [selectedClientIndex])
-  useEffect(() => {
-    if (selectedFieldOfficerIndex >= 0 && fieldOfficerDropdownRef.current) {
-      const el = fieldOfficerDropdownRef.current.children[selectedFieldOfficerIndex]
-      if (el) el.scrollIntoView({ block: "nearest", behavior: "smooth" })
-    }
-  }, [selectedFieldOfficerIndex])
-  useEffect(() => {
-    if (selectedSalesmanIndex >= 0 && salesmanDropdownRef.current) {
-      const el = salesmanDropdownRef.current.children[selectedSalesmanIndex]
-      if (el) el.scrollIntoView({ block: "nearest", behavior: "smooth" })
-    }
-  }, [selectedSalesmanIndex])
-  useEffect(() => {
-    if (selectedProductIndex >= 0 && productDropdownRef.current) {
-      const el = productDropdownRef.current.children[selectedProductIndex]
-      if (el) el.scrollIntoView({ block: "nearest", behavior: "smooth" })
-    }
-  }, [selectedProductIndex])
-  useEffect(() => {
-    Object.keys(selectedBonusProductIndex).forEach((key) => {
-      const idx = selectedBonusProductIndex[key]
-      if (idx >= 0 && bonusProductDropdownRefs.current[key]) {
-        const el = bonusProductDropdownRefs.current[key].children[idx]
-        if (el) el.scrollIntoView({ block: "nearest", behavior: "smooth" })
-      }
-    })
-  }, [selectedBonusProductIndex])
-
-  // --- Memoised filtered lists ---
-  const filteredFieldOfficers = useMemo(() => {
-    if (!fieldOfficerSearchTerm.trim()) return []
-    const term = fieldOfficerSearchTerm.toLowerCase()
-    const m = []
-    for (let i = 0; i < fieldOfficers.length; i++) {
-      const o = fieldOfficers[i]
-      if ((o.name && o.name.toLowerCase().includes(term)) || (o.phoneNumber && o.phoneNumber.includes(term))) { m.push(o); if (m.length >= 50) break }
-    }
-    return m
-  }, [fieldOfficers, fieldOfficerSearchTerm])
-
-  const filteredSalesmen = useMemo(() => {
-    if (!salesmanSearchTerm.trim()) return []
-    const term = salesmanSearchTerm.toLowerCase()
-    const m = []
-    for (let i = 0; i < salesmen.length; i++) {
-      const s = salesmen[i]
-      if ((s.name && s.name.toLowerCase().includes(term)) || (s.phoneNumber && s.phoneNumber.includes(term))) { m.push(s); if (m.length >= 50) break }
-    }
-    return m
-  }, [salesmen, salesmanSearchTerm])
-
-  const filteredClients = useMemo(() => {
-    if (!clientSearchTerm.trim()) return []
-    const term = clientSearchTerm.toLowerCase()
-    const m = []
-    for (let i = 0; i < clients.length; i++) {
-      const c = clients[i]
-      if ((c.clientName && c.clientName.toLowerCase().includes(term)) || (c.clientNumber && c.clientNumber.includes(term))) { m.push(c); if (m.length >= 50) break }
-    }
-    return m
-  }, [clients, clientSearchTerm])
-
-  const getFilteredProducts = useCallback((searchTerm, maxLimit = 50) => {
-    if (!searchTerm || !searchTerm.trim()) return []
-    const term = searchTerm.toLowerCase().trim()
-    const m = []
-    for (let i = 0; i < products.length; i++) {
-      const p = products[i]
-      if ((p.productName && p.productName.toLowerCase().includes(term)) || (p.companyName && p.companyName.toLowerCase().includes(term)) || (p.codeNumber && p.codeNumber.toLowerCase().includes(term))) { m.push(p); if (m.length >= maxLimit) break }
-    }
-    return m
-  }, [products])
-
-  const currentFilteredProducts = useMemo(() => getFilteredProducts(productSearchTerm, 50), [getFilteredProducts, productSearchTerm])
-  const filteredBonusProducts = useCallback((term) => getFilteredProducts(term, 50), [getFilteredProducts])
-
-  const filteredAddedBillItems = useMemo(() => {
-    if (!addedItemsSearchTerm) return currentBillItems
-    const term = addedItemsSearchTerm.toLowerCase().trim()
-    return currentBillItems.filter((item) =>
-      (item.productName && item.productName.toLowerCase().includes(term)) ||
-      (item.companyName && item.companyName.toLowerCase().includes(term))
-    )
-  }, [addedItemsSearchTerm, currentBillItems])
-
   const batchStats = useMemo(() => ({
     totalBills: queuedBills.length,
     totalAmount: Math.round(queuedBills.reduce((s, b) => s + Number(b.totalAmount || 0), 0) * 100) / 100,
     totalItems: queuedBills.reduce((s, b) => s + (b.items ? b.items.length : 0), 0),
   }), [queuedBills])
 
-  // --- Keyboard handlers ---
-  const handleFieldOfficerKeyDown = (e) => {
-    if (e.key === "Escape") { e.preventDefault(); setFieldOfficerSearchTerm(""); return }
-    if (!filteredFieldOfficers.length) return
-    if (e.key === "ArrowDown") { e.preventDefault(); setSelectedFieldOfficerIndex((p) => p === -1 ? 0 : Math.min(p + 1, filteredFieldOfficers.length - 1)) }
-    else if (e.key === "ArrowUp") { e.preventDefault(); setSelectedFieldOfficerIndex((p) => p === -1 ? 0 : Math.max(p - 1, 0)) }
-    else if (e.key === "Enter" && selectedFieldOfficerIndex >= 0) { e.preventDefault(); handleFieldOfficerSelect(filteredFieldOfficers[selectedFieldOfficerIndex]) }
-  }
-  const handleSalesmanKeyDown = (e) => {
-    if (e.key === "Escape") { e.preventDefault(); setSalesmanSearchTerm(""); return }
-    if (!filteredSalesmen.length) return
-    if (e.key === "ArrowDown") { e.preventDefault(); setSelectedSalesmanIndex((p) => p === -1 ? 0 : Math.min(p + 1, filteredSalesmen.length - 1)) }
-    else if (e.key === "ArrowUp") { e.preventDefault(); setSelectedSalesmanIndex((p) => p === -1 ? 0 : Math.max(p - 1, 0)) }
-    else if (e.key === "Enter" && selectedSalesmanIndex >= 0) { e.preventDefault(); handleSalesmanSelect(filteredSalesmen[selectedSalesmanIndex]) }
-  }
-  const handleClientKeyDown = (e) => {
-    if (e.key === "Escape") { e.preventDefault(); setClientSearchTerm(""); return }
-    if (!filteredClients.length) return
-    if (e.key === "ArrowDown") { e.preventDefault(); setSelectedClientIndex((p) => p === -1 ? 0 : Math.min(p + 1, filteredClients.length - 1)) }
-    else if (e.key === "ArrowUp") { e.preventDefault(); setSelectedClientIndex((p) => p === -1 ? 0 : Math.max(p - 1, 0)) }
-    else if (e.key === "Enter" && selectedClientIndex >= 0) { e.preventDefault(); handleClientSelect(filteredClients[selectedClientIndex]) }
-  }
-  const handleProductKeyDown = (e) => {
-    if (e.key === "Escape") { e.preventDefault(); setShowProductDropdown(false); return }
-    if (!showProductDropdown || !currentFilteredProducts.length) return
-    if (e.key === "ArrowDown") { e.preventDefault(); setSelectedProductIndex((p) => Math.min(p + 1, currentFilteredProducts.length - 1)) }
-    else if (e.key === "ArrowUp") { e.preventDefault(); setSelectedProductIndex((p) => Math.max(p - 1, 0)) }
-    else if (e.key === "Enter" && selectedProductIndex >= 0) { e.preventDefault(); const pr = currentFilteredProducts[selectedProductIndex]; if (pr) handleProductSelect(pr._id) }
-  }
-  const handleBonusProductKeyDown = (e, bonusIndex) => {
-    const key = `${bonusIndex}`
-    if (e.key === "Escape") { e.preventDefault(); setShowBonusProductDropdowns((p) => ({ ...p, [key]: false })); return }
-    const filtered = filteredBonusProducts(bonusProductSearchTerms[key] || "")
-    if (!showBonusProductDropdowns[key] || !filtered.length) return
-    if (e.key === "ArrowDown") { e.preventDefault(); setSelectedBonusProductIndex((p) => ({ ...p, [key]: Math.min((p[key] ?? -1) + 1, filtered.length - 1) })) }
-    else if (e.key === "ArrowUp") { e.preventDefault(); setSelectedBonusProductIndex((p) => ({ ...p, [key]: Math.max((p[key] ?? 0) - 1, 0) })) }
-    else if (e.key === "Enter") { e.preventDefault(); const idx = selectedBonusProductIndex[key]; const pr = (idx !== undefined && idx >= 0) ? filtered[idx] : filtered[0]; if (pr) handleBonusProductSelect(bonusIndex, pr._id) }
-  }
-
-  // --- Select handlers ---
-  const handleFieldOfficerSelect = (officer) => { setSelectedFieldOfficer(officer); setFieldOfficerSearchTerm(""); setSelectedFieldOfficerIndex(-1) }
-  const handleSalesmanSelect = (salesman) => { setSelectedSalesman(salesman); setSalesmanSearchTerm(""); setSelectedSalesmanIndex(-1) }
-  const handleClientSelect = (client) => { setCurrentBillClient(client); setClientSearchTerm(""); setSelectedClientIndex(-1) }
-
-  const handleProductSelect = async (productId) => {
-    const product = products.find((p) => p._id === productId)
-    if (!product) return
-    let rate = product.productPrice, discount = 0, extraDiscount = 0
-    if (currentBillClient) {
-      try {
-        const cp = await window.api.getClientProduct(currentBillClient._id, productId)
-        if (cp) { rate = cp.rate; discount = cp.discount; extraDiscount = cp.extraDiscount || 0 }
-      } catch (err) { console.error("Error fetching client product history:", err) }
-    }
-    setCurrentItem({
-      ...currentItem, productId, productName: product.productName,
-      companyName: product.companyName || "", containerSize: product.containerSize || "", batchNumber: product.batchNumber || "", codeNumber: product.codeNumber || "",
-      rate, discount, extraDiscount,
-      total: calculateItemTotal(currentItem.quantity, rate, discount, extraDiscount),
-      availableQuantity: product.hasInfiniteQuantity !== false ? Infinity : product.quantity,
-      hasInfiniteQuantity: product.hasInfiniteQuantity !== false,
-    })
-    setProductSearchTerm(""); setShowProductDropdown(false); setSelectedProductIndex(-1)
-    setTimeout(() => { const q = document.getElementById("bulk-item-quantity"); if (q) { q.focus(); q.select() } }, 100)
-  }
-
-  const handleInputChange = (field, value) => {
-    if (["quantity", "rate", "discount", "extraDiscount"].includes(field)) value = parseFloat(value) || 0
-    if (field === "quantity" && !currentItem.hasInfiniteQuantity && value > currentItem.availableQuantity) {
-      toast.error(`Only ${currentItem.availableQuantity} units of ${currentItem.productName} are available`)
-      value = currentItem.availableQuantity
-    }
-    const updated = { ...currentItem, [field]: value }
-    if (["quantity", "rate", "discount", "extraDiscount"].includes(field)) {
-      updated.total = calculateItemTotal(updated.quantity, updated.rate, updated.discount, updated.extraDiscount)
-    }
-    setCurrentItem(updated)
-  }
-
-  const handleBonusInputChange = (bonusIndex, field, value) => {
-    const updatedBonusItems = [...currentItem.bonusItems]
-    if (["quantity", "rate", "discount"].includes(field)) value = parseFloat(value) || 0
-    const bonusItem = updatedBonusItems[bonusIndex]
-    if (field === "quantity" && bonusItem.hasInfiniteQuantity === false && value > bonusItem.availableQuantity) {
-      toast.error(`Only ${bonusItem.availableQuantity} units of ${bonusItem.productName} are available`)
-      value = bonusItem.availableQuantity
-    }
-    updatedBonusItems[bonusIndex] = { ...updatedBonusItems[bonusIndex], [field]: value }
-    if (["quantity", "rate", "discount"].includes(field)) {
-      updatedBonusItems[bonusIndex].total = calculateItemTotal(updatedBonusItems[bonusIndex].quantity, updatedBonusItems[bonusIndex].rate, updatedBonusItems[bonusIndex].discount)
-    }
-    setCurrentItem({ ...currentItem, bonusItems: updatedBonusItems })
-  }
-
-  const handleBonusProductSelect = async (bonusIndex, productId) => {
-    const product = products.find((p) => p._id === productId)
-    if (!product) return
-    const updatedBonusItems = [...currentItem.bonusItems]
-    updatedBonusItems[bonusIndex] = {
-      ...updatedBonusItems[bonusIndex], productId, productName: product.productName,
-      companyName: product.companyName || "", containerSize: product.containerSize || "", batchNumber: product.batchNumber || "", codeNumber: product.codeNumber || "",
-      rate: product.productPrice,
-      availableQuantity: product.hasInfiniteQuantity !== false ? Infinity : product.quantity,
-      hasInfiniteQuantity: product.hasInfiniteQuantity !== false,
-      total: calculateItemTotal(updatedBonusItems[bonusIndex].quantity, product.productPrice, updatedBonusItems[bonusIndex].discount),
-    }
-    setCurrentItem({ ...currentItem, bonusItems: updatedBonusItems })
-    const key = `${bonusIndex}`
-    setBonusProductSearchTerms((p) => ({ ...p, [key]: "" }))
-    setShowBonusProductDropdowns((p) => ({ ...p, [key]: false }))
-    setSelectedBonusProductIndex((p) => ({ ...p, [key]: -1 }))
-    setTimeout(() => { const q = document.getElementById(`bonus-quantity-${bonusIndex}`); if (q) { q.focus(); q.select() } }, 100)
-  }
-
-  const handleProductSearchChange = (value) => { setProductSearchTerm(value); setShowProductDropdown(value.trim() !== ""); setSelectedProductIndex(-1) }
-  const handleBonusProductSearchChange = (bonusIndex, value) => {
-    const key = `${bonusIndex}`
-    setBonusProductSearchTerms((p) => ({ ...p, [key]: value }))
-    setShowBonusProductDropdowns((p) => ({ ...p, [key]: value.trim() !== "" }))
-    setSelectedBonusProductIndex((p) => ({ ...p, [key]: value.trim() !== "" ? 0 : -1 }))
-  }
-
-  const clearProductSelection = () => {
-    setCurrentItem({ ...currentItem, productId: "", productName: "", companyName: "", containerSize: "", batchNumber: "", codeNumber: "", rate: 0, discount: 0, extraDiscount: 0, total: 0 })
-    setProductSearchTerm("")
-  }
-  const clearBonusProductSelection = (bonusIndex) => {
-    const updatedBonusItems = [...currentItem.bonusItems]
-    updatedBonusItems[bonusIndex] = { ...updatedBonusItems[bonusIndex], productId: "", productName: "", companyName: "", containerSize: "", batchNumber: "", codeNumber: "", rate: 0, discount: 0, total: 0 }
-    setCurrentItem({ ...currentItem, bonusItems: updatedBonusItems })
-    const key = `${bonusIndex}`
-    setBonusProductSearchTerms((p) => ({ ...p, [key]: "" }))
-    setSelectedBonusProductIndex((p) => ({ ...p, [key]: -1 }))
-  }
-
-  // Product modal open/close/add/edit
-  const openAddProductModal = () => {
+  const openProductWindow = () => {
     if (!currentBillClient) { toast.error("Please select a client first"); clientSearchRef.current?.focus(); return }
-    setCurrentItem(emptyProductItem()); setProductSearchTerm(""); setAddedItemsSearchTerm(""); setEditingItemIndex(null); setIsProductModalOpen(true)
-  }
-  const closeProductModal = () => {
-    setIsProductModalOpen(false)
-    setEditingItemIndex(null)
-    setProductSearchTerm("")
-    setAddedItemsSearchTerm("")
-    setTimeout(() => addProductButtonRef.current?.focus(), 0)
-  }
-
-  const addCurrentItemToBill = () => {
-    if (!currentItem.productId) { toast.error("Please select a product first"); return }
-    const itemToAdd = { ...currentItem, isBonus: false, total: calculateItemTotal(currentItem.quantity, currentItem.rate, currentItem.discount, currentItem.extraDiscount) }
-    if (editingItemIndex !== null) {
-      const updated = [...currentBillItems]; updated[editingItemIndex] = itemToAdd; setCurrentBillItems(updated)
-      toast.success("Item updated"); setEditingItemIndex(null)
-    } else {
-      setCurrentBillItems((prev) => [...prev, itemToAdd]); toast.success(`${itemToAdd.productName} added to bill`)
-    }
-    setCurrentItem(emptyProductItem()); setProductSearchTerm("")
-    setTimeout(() => { if (productSearchRef.current) productSearchRef.current.focus() }, 100)
-  }
-
-  const removeItemFromBill = (index) => {
-    setCurrentBillItems((prev) => prev.filter((_, i) => i !== index))
-    if (editingItemIndex === index) { setEditingItemIndex(null); setCurrentItem(emptyProductItem()) }
-    else if (editingItemIndex !== null && editingItemIndex > index) setEditingItemIndex(editingItemIndex - 1)
-    toast.success("Item removed")
-  }
-  const clearBillItems = () => {
-    setCurrentBillItems([])
-    setAddedItemsSearchTerm("")
-    if (editingItemIndex !== null) { setEditingItemIndex(null); setCurrentItem(emptyProductItem()) }
-    toast.success("All items removed from bill")
-  }
-  const editItemFromBill = (index) => { setCurrentItem({ ...currentBillItems[index] }); setEditingItemIndex(index); setProductSearchTerm(""); setIsProductModalOpen(true) }
-
-  const addBonusItem = () => {
-    const updatedBonusItems = [...currentItem.bonusItems, { id: Date.now(), _id: generateUniqueId(), productId: "", productName: "", companyName: "", containerSize: "", batchNumber: "", codeNumber: "", quantity: 1, rate: 0, discount: 0, total: 0, isBonus: true }]
-    setCurrentItem({ ...currentItem, bonusItems: updatedBonusItems })
-    setTimeout(() => { const key = currentItem.bonusItems.length - 1; if (bonusProductSearchRefs.current[key]) bonusProductSearchRefs.current[key].focus() }, 100)
-  }
-  const removeBonusItem = (bonusIndex) => {
-    const updatedBonusItems = currentItem.bonusItems.filter((_, i) => i !== bonusIndex)
-    setCurrentItem({ ...currentItem, bonusItems: updatedBonusItems })
-    const key = `${bonusIndex}`
-    setBonusProductSearchTerms((p) => { const n = { ...p }; delete n[key]; return n })
-    setShowBonusProductDropdowns((p) => { const n = { ...p }; delete n[key]; return n })
-    setSelectedBonusProductIndex((p) => { const n = { ...p }; delete n[key]; return n })
+    editor.open()
   }
 
   // Bill modal open/close/commit
   const openNewBillModal = () => {
     if (!selectedFieldOfficer) { toast.error("Please select a Field Officer first"); fieldOfficerSearchRef.current?.focus(); return }
     if (!selectedSalesman) { toast.error("Please select a Salesman first"); salesmanSearchRef.current?.focus(); return }
-    setEditingBillIndex(null); setCurrentBillClient(null); setClientSearchTerm(""); setCurrentBillItems([]); setBillTotal(0)
+    setEditingBillIndex(null); setCurrentBillClient(null); setCurrentBillItems([])
     setIsBillModalOpen(true)
     setTimeout(() => clientSearchRef.current?.focus(), 150)
   }
@@ -540,30 +123,19 @@ export default function BulkBillGeneration() {
     const b = queuedBills[index]
     setEditingBillIndex(index)
     setCurrentBillClient({ _id: b.clientId, clientName: b.clientName, clientAddress: b.clientAddress, isFiler: b.isFiler, clientNumber: b.clientNumber || "" })
-    setClientSearchTerm(""); setCurrentBillItems(JSON.parse(JSON.stringify(b.rawItems || b.items || []))); setIsBillModalOpen(true)
+    setCurrentBillItems(b.rawItems); setIsBillModalOpen(true)
   }
 
   const handleDoneCurrentBill = () => {
     if (!currentBillClient) { toast.error("Please select a client for this bill"); clientSearchRef.current?.focus(); return }
     if (!currentBillItems.length) { toast.error("Please add at least one product to this bill"); return }
 
-    const allBillItems = []
-    currentBillItems.forEach((item) => {
-      allBillItems.push({ _id: item._id || generateUniqueId(), productId: item.productId, productName: item.productName, companyName: item.companyName || "", containerSize: item.containerSize || "", batchNumber: item.batchNumber || "", codeNumber: item.codeNumber || "", quantity: item.quantity, rate: item.rate, discount: item.discount, extraDiscount: item.extraDiscount, total: item.total, isBonus: false })
-      if (item.bonusItems && item.bonusItems.length > 0) {
-        item.bonusItems.forEach((bonus) => {
-          if (bonus.productId) allBillItems.push({ _id: bonus._id || generateUniqueId(), productId: bonus.productId, productName: bonus.productName, companyName: bonus.companyName || "", containerSize: bonus.containerSize || "", batchNumber: bonus.batchNumber || "", codeNumber: bonus.codeNumber || "", quantity: bonus.quantity, rate: bonus.rate, discount: bonus.discount, total: 0, isBonus: true })
-        })
-      }
-    })
-
-    const roundedTotal = Math.round(allBillItems.reduce((sum, it) => (!it.isBonus ? sum + Number(it.total || 0) : sum), 0) * 100) / 100
     const billPayload = {
       clientId: currentBillClient._id, clientName: currentBillClient.clientName, clientAddress: currentBillClient.clientAddress || "",
       clientNumber: currentBillClient.clientNumber || "", isFiler: currentBillClient.isFiler,
       fieldOfficerId: selectedFieldOfficer._id, fieldOfficerName: selectedFieldOfficer.name,
       salesmanId: selectedSalesman._id, salesmanName: selectedSalesman.name,
-      billDate, items: allBillItems, rawItems: currentBillItems, totalAmount: roundedTotal,
+      billDate, items: flattenBillItems(currentBillItems), rawItems: currentBillItems, totalAmount: billTotal,
     }
 
     if (editingBillIndex !== null) {
@@ -589,10 +161,7 @@ export default function BulkBillGeneration() {
     })
   }
 
-  const saveAllQueuedBills = async () => {
-    if (isSavingBatch) return
-    setConfirmationDialog(null)
-    setIsSavingBatch(true)
+  const saveAllQueuedBills = () => runOnce(async () => {
     try {
       const payload = queuedBills.map((bill) => ({ clientId: bill.clientId, clientName: bill.clientName, clientAddress: bill.clientAddress, fieldOfficerId: selectedFieldOfficer._id, salesmanId: selectedSalesman._id, billDate: bill.billDate, items: bill.items, totalAmount: bill.totalAmount }))
       const savedBills = await window.api.addBills(payload)
@@ -600,24 +169,19 @@ export default function BulkBillGeneration() {
       setSavedBatchResult(savedBills)
       setQueuedBills([])
       setIsBillModalOpen(false)
-      setIsProductModalOpen(false)
-      setShowProductDropdown(false)
-      setShowBonusProductDropdowns({})
       toast.success(`Successfully saved ${savedBills.length} bills!`)
     } catch (error) {
       console.error("Error saving bulk bills:", error); toast.error(getBillSaveErrorMessage(error, "Failed to save bills batch"))
-    } finally { setIsSavingBatch(false) }
-  }
+    }
+  })
 
   const handleSaveAllBills = () => {
+    if (isSavingBatch) return
     if (!queuedBills.length) { toast.error("There are no bills in the batch queue to save"); return }
-    const productUsage = new Map()
-    queuedBills.forEach((bill) => bill.items.forEach((item) => {
-      if (item.productId) productUsage.set(item.productId, (productUsage.get(item.productId) || 0) + item.quantity)
-    }))
-    for (const [prodId, totalNeeded] of productUsage.entries()) {
-      const prod = products.find((p) => p._id === prodId)
-      if (prod && prod.hasInfiniteQuantity === false && prod.quantity < totalNeeded) { toast.error(`Batch requires ${totalNeeded} of "${prod.productName}", but only ${prod.quantity} are in stock.`); return }
+    const [shortage] = findStockShortages(queuedBills.flatMap((bill) => bill.items), products)
+    if (shortage) {
+      toast.error(`Batch requires ${shortage.required} of "${shortage.product.productName}", but only ${shortage.product.quantity} are in stock.`)
+      return
     }
     openConfirmationDialog({
       title: "Save all bills?",
@@ -663,19 +227,14 @@ export default function BulkBillGeneration() {
           {/* Field Officer */}
           <div>
             <label className="block text-gray-700 font-semibold text-xs uppercase tracking-wider mb-2">👔 Field Officer *</label>
-            <div className="relative">
-              <input type="text" placeholder={selectedFieldOfficer ? selectedFieldOfficer.name : "Search Field Officer..."} value={fieldOfficerSearchTerm} onChange={(e) => { setFieldOfficerSearchTerm(e.target.value); setSelectedFieldOfficerIndex(-1) }} onKeyDown={handleFieldOfficerKeyDown} ref={fieldOfficerSearchRef} className="w-full px-3.5 py-2.5 bg-slate-50 border border-gray-300 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-blue-500 text-sm font-semibold transition-all" />
-              {fieldOfficerSearchTerm && filteredFieldOfficers.length > 0 && (
-                <div ref={fieldOfficerDropdownRef} className="absolute z-30 w-full mt-1.5 bg-white border border-gray-200 rounded-xl shadow-xl max-h-60 overflow-auto divide-y divide-gray-100">
-                  {filteredFieldOfficers.map((officer, index) => (
-                    <div key={officer._id} onClick={() => handleFieldOfficerSelect(officer)} className={`p-3 hover:bg-indigo-50 cursor-pointer transition-colors ${index === selectedFieldOfficerIndex ? "bg-indigo-100/70" : ""}`}>
-                      <div className="font-bold text-gray-900 text-sm">{officer.name}</div>
-                      <div className="text-xs text-gray-500">📞 {officer.phoneNumber}</div>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
+            <PersonPicker
+              people={fieldOfficers}
+              onSelect={setSelectedFieldOfficer}
+              inputRef={fieldOfficerSearchRef}
+              placeholder={selectedFieldOfficer ? selectedFieldOfficer.name : "Search Field Officer..."}
+              inputClassName={PICKER_INPUT_CLASS}
+              color="indigo"
+            />
             {selectedFieldOfficer && (
               <div className="mt-2 p-2.5 bg-indigo-50/50 border border-indigo-100 rounded-xl">
                 <div className="font-bold text-gray-900 text-sm">{selectedFieldOfficer.name}</div>
@@ -686,19 +245,14 @@ export default function BulkBillGeneration() {
           {/* Salesman */}
           <div>
             <label className="block text-gray-700 font-semibold text-xs uppercase tracking-wider mb-2">💼 Salesman *</label>
-            <div className="relative">
-              <input type="text" placeholder={selectedSalesman ? selectedSalesman.name : "Search Salesman..."} value={salesmanSearchTerm} onChange={(e) => { setSalesmanSearchTerm(e.target.value); setSelectedSalesmanIndex(-1) }} onKeyDown={handleSalesmanKeyDown} ref={salesmanSearchRef} className="w-full px-3.5 py-2.5 bg-slate-50 border border-gray-300 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-blue-500 text-sm font-semibold transition-all" />
-              {salesmanSearchTerm && filteredSalesmen.length > 0 && (
-                <div ref={salesmanDropdownRef} className="absolute z-30 w-full mt-1.5 bg-white border border-gray-200 rounded-xl shadow-xl max-h-60 overflow-auto divide-y divide-gray-100">
-                  {filteredSalesmen.map((salesman, index) => (
-                    <div key={salesman._id} onClick={() => handleSalesmanSelect(salesman)} className={`p-3 hover:bg-emerald-50 cursor-pointer transition-colors ${index === selectedSalesmanIndex ? "bg-emerald-100/70" : ""}`}>
-                      <div className="font-bold text-gray-900 text-sm">{salesman.name}</div>
-                      <div className="text-xs text-gray-500">📞 {salesman.phoneNumber}</div>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
+            <PersonPicker
+              people={salesmen}
+              onSelect={setSelectedSalesman}
+              inputRef={salesmanSearchRef}
+              placeholder={selectedSalesman ? selectedSalesman.name : "Search Salesman..."}
+              inputClassName={PICKER_INPUT_CLASS}
+              color="emerald"
+            />
             {selectedSalesman && (
               <div className="mt-2 p-2.5 bg-emerald-50/50 border border-emerald-100 rounded-xl">
                 <div className="font-bold text-gray-900 text-sm">{selectedSalesman.name}</div>
@@ -810,19 +364,14 @@ export default function BulkBillGeneration() {
                   <label className="block text-gray-800 font-bold text-xs uppercase tracking-wider">Select Client *</label>
                   {currentBillClient && <span className="text-xs font-bold text-blue-700 bg-blue-50 px-2 py-0.5 rounded-lg border border-blue-200">Selected ✓</span>}
                 </div>
-                <div className="relative">
-                  <input type="text" placeholder="Search client by name or phone..." value={clientSearchTerm} onChange={(e) => { setClientSearchTerm(e.target.value); setSelectedClientIndex(-1) }} onKeyDown={handleClientKeyDown} ref={clientSearchRef} className="w-full px-3.5 py-2.5 bg-slate-50 border border-gray-300 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-blue-500 text-sm font-semibold transition-all" />
-                  {clientSearchTerm && filteredClients.length > 0 && (
-                    <div ref={clientDropdownRef} className="absolute z-30 w-full mt-1.5 bg-white border border-gray-200 rounded-xl shadow-xl max-h-56 overflow-auto divide-y divide-gray-100">
-                      {filteredClients.map((client, index) => (
-                        <div key={client._id} onClick={() => handleClientSelect(client)} className={`p-3 hover:bg-blue-50 cursor-pointer transition-colors ${index === selectedClientIndex ? "bg-blue-100/70" : ""}`}>
-                          <div className="font-bold text-gray-900 text-sm">{client.clientName}</div>
-                          <div className="text-xs text-gray-500">📞 {client.clientNumber} • 📍 {client.clientAddress}</div>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
+                <ClientPicker
+                  clients={clients}
+                  onSelect={setCurrentBillClient}
+                  inputRef={clientSearchRef}
+                  placeholder="Search client by name or phone..."
+                  inputClassName={PICKER_INPUT_CLASS}
+                  listClassName="mt-1.5 rounded-xl max-h-56"
+                />
                 {currentBillClient && (
                   <div className="mt-3 p-3 bg-blue-50 border border-blue-100 rounded-xl flex items-center justify-between">
                     <div>
@@ -839,9 +388,9 @@ export default function BulkBillGeneration() {
                 <div className="flex justify-between items-center mb-3">
                   <h4 className="text-xs font-bold text-gray-800 uppercase tracking-wider">Products in This Bill ({currentBillItems.length})</h4>
                   <div className="flex items-center gap-2">
-                    <ClearListButton itemCount={currentBillItems.length} onClear={clearBillItems} />
+                    <ClearListButton itemCount={currentBillItems.length} onClear={editor.clearItems} />
                     {currentBillItems.length > 0 && <span className="text-sm font-black text-blue-800">PKR {billTotal.toLocaleString("en-PK", { minimumFractionDigits: 2 })}</span>}
-                    <button type="button" onClick={openAddProductModal} ref={addProductButtonRef} title="Add product (Ctrl+Shift+A)" className="px-3.5 py-1.5 bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold rounded-lg shadow-sm transition-all flex items-center gap-1">
+                    <button type="button" onClick={openProductWindow} ref={addProductButtonRef} title="Add product (Ctrl+Shift+A)" className="px-3.5 py-1.5 bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold rounded-lg shadow-sm transition-all flex items-center gap-1">
                       <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.5" d="M12 4v16m8-8H4" /></svg>
                       Add Product <kbd className="rounded bg-white/15 px-1 py-0.5 text-[10px]">Ctrl+Shift+A</kbd>
                     </button>
@@ -852,41 +401,7 @@ export default function BulkBillGeneration() {
                     No products added to this bill yet.{!currentBillClient && " Select a client first."}
                   </div>
                 ) : (
-                  <div className="overflow-x-auto rounded-xl border border-gray-200">
-                    <table className="min-w-full divide-y divide-gray-200 text-xs">
-                      <thead className="bg-slate-50 font-bold text-gray-500 uppercase">
-                        <tr><th className="px-3 py-2 text-left">Product</th><th className="px-3 py-2 text-right">Qty</th><th className="px-3 py-2 text-right">Rate</th><th className="px-3 py-2 text-right">Disc %</th><th className="px-3 py-2 text-right">X-Disc %</th><th className="px-3 py-2 text-right">Total</th><th className="px-3 py-2 text-right">Actions</th></tr>
-                      </thead>
-                      <tbody className="divide-y divide-gray-200">
-                        {currentBillItems.map((item, idx) => (
-                          <Fragment key={item.id || idx}>
-                            <tr className={item.isBonus ? "bg-emerald-50/70 hover:bg-emerald-100/60" : "hover:bg-slate-50/80 transition-colors"}>
-                              <td className="px-3 py-2 font-bold text-gray-900">
-                                <div className="flex items-center gap-1.5">{item.isBonus && <span className="px-1.5 py-0.5 text-[10px] font-extrabold rounded bg-emerald-100 text-emerald-800 border border-emerald-200">BONUS</span>}{item.productName}</div>
-                                <ProductDetails item={item} className="text-[11px] text-gray-500 font-normal mt-0.5" />
-                              </td>
-                              <td className="px-3 py-2 text-right">{item.quantity}</td>
-                              <td className="px-3 py-2 text-right">PKR {Number(item.rate).toFixed(2)}</td>
-                              <td className="px-3 py-2 text-right">{item.isBonus ? "—" : `${item.discount}%`}</td>
-                              <td className="px-3 py-2 text-right">{item.isBonus ? "—" : `${item.extraDiscount}%`}</td>
-                              <td className="px-3 py-2 text-right font-bold text-emerald-700">{item.isBonus ? <span className="text-[10px] font-bold text-emerald-700 bg-emerald-100 px-1.5 py-0.5 rounded">FREE</span> : `PKR ${Number(item.total).toFixed(2)}`}</td>
-                              <td className="px-3 py-2 text-right"><div className="flex justify-end gap-1"><button onClick={() => editItemFromBill(idx)} className="px-2 py-1 text-[11px] font-bold rounded bg-blue-50 text-blue-700 hover:bg-blue-100">Edit</button><button onClick={() => removeItemFromBill(idx)} className="px-2 py-1 text-[11px] font-bold rounded bg-red-50 text-red-600 hover:bg-red-100">✕</button></div></td>
-                            </tr>
-                            {item.bonusItems?.map((bonus, bIdx) => (
-                              <tr key={`${idx}-b-${bIdx}`} className="bg-emerald-50/50">
-                                <td className="px-3 py-2 pl-6 text-sm"><div className="flex items-center gap-1.5"><span>↳</span><span className="px-1.5 py-0.5 text-[10px] font-extrabold rounded bg-emerald-100 text-emerald-800 border border-emerald-200">BONUS</span><span className="font-semibold text-gray-800">{bonus.productName}</span></div></td>
-                                <td className="px-3 py-2 text-right text-xs">{bonus.quantity}</td>
-                                <td className="px-3 py-2 text-right text-xs">PKR {Number(bonus.rate).toFixed(2)}</td>
-                                <td className="px-3 py-2 text-right text-xs">—</td><td className="px-3 py-2 text-right text-xs">—</td>
-                                <td className="px-3 py-2 text-right"><span className="text-[10px] font-bold text-emerald-700 bg-emerald-100 px-1.5 py-0.5 rounded">FREE</span></td>
-                                <td className="px-3 py-2 text-right text-gray-400">—</td>
-                              </tr>
-                            ))}
-                          </Fragment>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
+                  <BillItemsTable items={currentBillItems} onEdit={editor.editItem} onRemove={editor.removeItem} />
                 )}
               </div>
             </div>
@@ -898,228 +413,7 @@ export default function BulkBillGeneration() {
         </div>
       )}
 
-      {/* ── Product Modal (same layout as BillGeneration) ─────────────────── */}
-      {isProductModalOpen && (
-        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-900/65 backdrop-blur-sm p-3 sm:p-4 overflow-y-auto animate-fadeIn">
-          <div className="bg-white rounded-2xl shadow-2xl max-w-6xl w-full max-h-[92vh] flex flex-col overflow-hidden border border-slate-100" onClick={(e) => e.stopPropagation()}>
-            {/* Modal Header */}
-            <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between p-4 sm:p-5 border-b border-gray-200 bg-gradient-to-r from-slate-900 via-blue-950 to-indigo-950 text-white gap-3 rounded-t-2xl">
-              <div className="flex items-center gap-2.5">
-                <span className="text-xs font-semibold uppercase tracking-wider text-blue-200">Current Total:</span>
-                <span className="text-base sm:text-lg font-extrabold text-blue-300 bg-white/10 px-3 py-1 rounded-lg border border-white/15 shadow-inner">PKR {billTotal.toLocaleString("en-PK", { minimumFractionDigits: 2 })}</span>
-              </div>
-              <div className="flex items-center gap-2 bg-white/10 border border-white/15 px-3.5 py-1.5 rounded-xl shadow-inner">
-                <svg className="w-4 h-4 text-blue-300 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" /></svg>
-                <span className="text-xs font-bold uppercase tracking-wider text-blue-200">Client:</span>
-                <span className="text-sm font-extrabold text-white truncate max-w-[200px] sm:max-w-[300px]">{currentBillClient ? currentBillClient.clientName : "No Client Selected"}</span>
-              </div>
-              <button onClick={closeProductModal} className="text-gray-300 hover:text-white hover:bg-white/10 p-1.5 rounded-lg transition-colors ml-auto sm:ml-0" title="Close (Esc)">
-                <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.5" d="M6 18L18 6M6 6l12 12" /></svg>
-              </button>
-            </div>
-
-            {/* Modal Body */}
-            <div className="p-4 sm:p-6 overflow-y-auto flex-1 bg-slate-50/50">
-              <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-                {/* Side panel */}
-                <div className="lg:col-span-4 bg-white p-4 rounded-2xl border border-gray-200 shadow-sm flex flex-col h-[520px]">
-                  <div className="flex items-center justify-between mb-3">
-                    <h4 className="text-xs font-extrabold text-gray-800 uppercase tracking-wider">Items in Bill</h4>
-                    <div className="flex items-center gap-2">
-                      <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 border border-blue-200">{currentBillItems.length} {currentBillItems.length === 1 ? "item" : "items"}</span>
-                      <ClearListButton itemCount={currentBillItems.length} onClear={clearBillItems} />
-                    </div>
-                  </div>
-                  <div className="relative mb-3">
-                    <input type="text" placeholder="Search added items..." className="w-full pl-8 pr-7 py-2 bg-slate-50 border border-gray-300 rounded-xl text-xs focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition-all font-medium" value={addedItemsSearchTerm} onChange={(e) => setAddedItemsSearchTerm(e.target.value)} />
-                    <svg className="w-3.5 h-3.5 text-gray-400 absolute left-2.5 top-2.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" /></svg>
-                    {addedItemsSearchTerm && <button onClick={() => setAddedItemsSearchTerm("")} className="absolute right-2 top-2 text-gray-400 hover:text-gray-600 text-xs font-bold">✕</button>}
-                  </div>
-                  <div className="flex-1 overflow-y-auto border border-gray-100 rounded-xl divide-y divide-gray-100 bg-slate-50/50 p-1 space-y-1.5">
-                    {filteredAddedBillItems.length > 0 ? filteredAddedBillItems.map((item) => {
-                      const actualIndex = currentBillItems.findIndex((bi) => bi.id === item.id)
-
-                      return (
-                        <BillItemCard
-                          key={item.id}
-                          item={item}
-                          number={actualIndex + 1}
-                          isBeingEdited={editingItemIndex === actualIndex}
-                          onEdit={() => editItemFromBill(actualIndex)}
-                          onRemove={() => removeItemFromBill(actualIndex)}
-                        />
-                      )
-                    }) : (
-                      <div className="p-8 text-center text-xs text-gray-400">{currentBillItems.length === 0 ? "No products added yet. Use the form on the right!" : `No items match "${addedItemsSearchTerm}"`}</div>
-                    )}
-                  </div>
-                </div>
-
-                {/* Main form */}
-                <div className="lg:col-span-8 space-y-4">
-                  <div className="flex items-center justify-between">
-                    <h3 className="text-base font-bold text-gray-800 flex items-center gap-2">
-                      <svg className="w-5 h-5 text-blue-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 9v3m0 0v3m0-3h3m-3 0H9m12 0a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>
-                      {editingItemIndex !== null ? `Edit Item #${editingItemIndex + 1}` : "Add New Product"}
-                    </h3>
-                    {editingItemIndex !== null && (
-                      <button type="button" onClick={() => { setEditingItemIndex(null); setCurrentItem(emptyProductItem()); setProductSearchTerm("") }} className="text-xs font-semibold text-blue-600 hover:underline">+ Switch to Add New Item</button>
-                    )}
-                  </div>
-
-                  <div className="bg-white p-5 rounded-2xl border border-gray-200 shadow-sm space-y-4">
-                    <div className="grid grid-cols-1 md:grid-cols-12 gap-4 items-start">
-                      <div className="md:col-span-12 lg:col-span-4">
-                        <label className="block text-gray-700 text-xs font-bold uppercase tracking-wider mb-1.5">Product Name *</label>
-                        <div className="relative">
-                          <div className="flex">
-                            <input type="text" placeholder="Type product name to search..." className="w-full p-2.5 bg-slate-50 border border-gray-300 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-blue-500 text-sm font-medium transition-all" value={productSearchTerm || ""} onChange={(e) => handleProductSearchChange(e.target.value)} onFocus={() => { if (productSearchTerm?.trim()) setShowProductDropdown(true) }} onKeyDown={handleProductKeyDown} ref={productSearchRef} />
-                            {currentItem.productId && (
-                              <button onClick={clearProductSelection} className="ml-2 p-2.5 bg-gray-100 hover:bg-gray-200 text-gray-600 rounded-xl transition-colors" title="Clear selection">
-                                <svg className="h-5 w-5" viewBox="0 0 20 20" fill="currentColor"><path fillRule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zM8.707 7.293a1 1 0 00-1.414 1.414L8.586 10l-1.293 1.293a1 1 0 101.414 1.414L10 11.414l1.293 1.293a1 1 0 001.414-1.414L11.414 10l1.293-1.293a1 1 0 00-1.414-1.414L10 8.586 8.707 7.293z" clipRule="evenodd" /></svg>
-                              </button>
-                            )}
-                          </div>
-                          {showProductDropdown && productSearchTerm && currentFilteredProducts.length > 0 && (
-                            <div className="absolute z-40 w-full mt-1 bg-white border border-gray-200 rounded-xl shadow-2xl max-h-72 overflow-auto divide-y divide-gray-100" ref={productDropdownRef}>
-                              {currentFilteredProducts.map((product, productIndex) => (
-                                <div key={product._id} className={`p-3 hover:bg-blue-50 cursor-pointer transition-colors ${productIndex === selectedProductIndex ? "bg-blue-100/80" : ""}`} onClick={() => handleProductSelect(product._id)}>
-                                  <div className="font-semibold text-gray-900 text-sm">{product.productName}</div>
-                                  <ProductDetails item={product} className="text-xs text-gray-500 mt-0.5" />
-                                  <div className="text-xs font-semibold text-blue-600 mt-1">PKR {product.productPrice.toFixed(2)}{product.hasInfiniteQuantity === false && ` (${product.quantity} in stock)`}</div>
-                                </div>
-                              ))}
-                            </div>
-                          )}
-                          {currentItem.productId && (
-                            <div className="mt-2 p-2.5 bg-blue-50/70 border border-blue-100 rounded-xl">
-                              <div className="font-bold text-gray-900 text-xs">{currentItem.productName}</div>
-                              <ProductDetails item={currentItem} className="text-[11px] text-gray-600 font-medium mt-0.5" />
-                              <ProductPrices
-                                actualPrice={products.find((product) => product._id === currentItem.productId)?.productPrice}
-                                lastPurchase={lastPurchase}
-                                availableQuantity={currentItem.hasInfiniteQuantity === false ? currentItem.availableQuantity : undefined}
-                              />
-                            </div>
-                          )}
-                        </div>
-                      </div>
-
-                      <div className="md:col-span-6 lg:col-span-2">
-                        <label className="block text-gray-700 text-xs font-bold uppercase tracking-wider mb-1.5">Quantity</label>
-                        <input id="bulk-item-quantity" type="number" value={currentItem.quantity} onChange={(e) => handleInputChange("quantity", e.target.value)} className="w-full p-2.5 bg-slate-50 border border-gray-300 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-blue-500 text-sm font-semibold transition-all" min="1" />
-                        {currentItem.productId && currentItem.hasInfiniteQuantity === false && <div className="text-[11px] text-gray-500 mt-1">Max: {currentItem.availableQuantity}</div>}
-                        <LastQuantityButton lastPurchase={lastPurchase} onSelect={(quantity) => handleInputChange("quantity", quantity)} />
-                      </div>
-                      <div className="md:col-span-6 lg:col-span-2">
-                        <label className="block text-gray-700 text-xs font-bold uppercase tracking-wider mb-1.5">Rate (PKR)</label>
-                        <input type="number" value={currentItem.rate} onChange={(e) => handleInputChange("rate", e.target.value)} className="w-full p-2.5 bg-slate-50 border border-gray-300 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-blue-500 text-sm font-semibold transition-all" step="0.01" min="0" />
-                      </div>
-                      <div className="md:col-span-6 lg:col-span-2">
-                        <label className="block text-gray-700 text-xs font-bold uppercase tracking-wider mb-1.5">Disc %</label>
-                        <input type="number" value={currentItem.discount} onChange={(e) => handleInputChange("discount", e.target.value)} className="w-full p-2.5 bg-slate-50 border border-gray-300 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-blue-500 text-sm font-semibold transition-all" step="0.1" min="0" max="100" />
-                      </div>
-                      <div className="md:col-span-6 lg:col-span-2">
-                        <label className="block text-gray-700 text-xs font-bold uppercase tracking-wider mb-1.5">X-Disc %</label>
-                        <input type="number" value={currentItem.extraDiscount} onChange={(e) => handleInputChange("extraDiscount", e.target.value)} className="w-full p-2.5 bg-slate-50 border border-gray-300 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-blue-500 text-sm font-semibold transition-all" step="0.1" min="0" max="100" />
-                      </div>
-                    </div>
-
-                    <div className="flex items-center justify-between pt-2 border-t border-gray-100">
-                      <span className="text-xs font-bold text-gray-500 uppercase">Item Total</span>
-                      <span className="text-lg font-black text-blue-700">PKR {currentItem.total.toFixed(2)}</span>
-                    </div>
-
-                    <button type="button" onClick={addCurrentItemToBill} disabled={!currentItem.productId} className="w-full py-2.5 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white font-bold rounded-xl shadow-md transition-all disabled:opacity-40 flex items-center justify-center gap-2">
-                      <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.5" d="M12 4v16m8-8H4" /></svg>
-                      {editingItemIndex !== null ? "Update Item" : "Add Item to Bill"}
-                      <kbd className="text-xs opacity-80 ml-1">Ctrl+Enter</kbd>
-                    </button>
-                  </div>
-
-                  {/* Bonus items */}
-                  {currentItem.productId && (
-                    <div className="bg-emerald-50/60 border border-emerald-200 rounded-2xl p-4">
-                      <div className="flex items-center justify-between mb-3">
-                        <h4 className="text-xs font-bold text-emerald-800 uppercase tracking-wider">🎁 Bonus Items for {currentItem.productName}</h4>
-                        <button type="button" onClick={addBonusItem} className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-lg transition-colors flex items-center gap-1">
-                          <svg className="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.5" d="M12 4v16m8-8H4" /></svg>
-                          Add Bonus <span className="opacity-70">(Ctrl+B)</span>
-                        </button>
-                      </div>
-                      {currentItem.bonusItems.length === 0 ? (
-                        <div className="py-4 text-center text-xs text-emerald-600/70 border border-dashed border-emerald-300 rounded-xl">No bonus items added. Click "Add Bonus" to attach a free product.</div>
-                      ) : (
-                        <div className="space-y-3">
-                          {currentItem.bonusItems.map((bonusItem, bonusIndex) => {
-                            const bonusKey = `${bonusIndex}`
-                            return (
-                              <div key={bonusItem.id || bonusIndex} className="bg-white p-3 rounded-xl border border-emerald-200 shadow-sm">
-                                <div className="grid grid-cols-1 md:grid-cols-12 gap-3 items-start">
-                                  <div className="md:col-span-6">
-                                    <label className="block text-gray-700 text-xs font-bold mb-1">Bonus Product *</label>
-                                    <div className="relative">
-                                      <div className="flex">
-                                        <input type="text" placeholder="Search product..." value={bonusProductSearchTerms[bonusKey] || ""} onChange={(e) => handleBonusProductSearchChange(bonusIndex, e.target.value)} onFocus={() => { if (bonusProductSearchTerms[bonusKey]?.trim()) setShowBonusProductDropdowns((p) => ({ ...p, [bonusKey]: true })) }} onKeyDown={(e) => handleBonusProductKeyDown(e, bonusIndex)} ref={(el) => (bonusProductSearchRefs.current[bonusKey] = el)} className="w-full p-2 bg-slate-50 border border-gray-300 rounded-lg text-xs font-semibold focus:ring-2 focus:ring-emerald-400" />
-                                        {bonusItem.productId && <button onClick={() => clearBonusProductSelection(bonusIndex)} className="ml-1 p-2 bg-gray-100 hover:bg-gray-200 rounded-lg text-gray-500"><svg className="h-4 w-4" viewBox="0 0 20 20" fill="currentColor"><path fillRule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zM8.707 7.293a1 1 0 00-1.414 1.414L8.586 10l-1.293 1.293a1 1 0 101.414 1.414L10 11.414l1.293 1.293a1 1 0 001.414-1.414L11.414 10l1.293-1.293a1 1 0 00-1.414-1.414L10 8.586 8.707 7.293z" clipRule="evenodd" /></svg></button>}
-                                      </div>
-                                      {showBonusProductDropdowns[bonusKey] && bonusProductSearchTerms[bonusKey] && filteredBonusProducts(bonusProductSearchTerms[bonusKey]).length > 0 && (
-                                        <div className="absolute z-40 w-full mt-1 bg-white border border-gray-200 rounded-lg shadow-xl max-h-52 overflow-auto divide-y divide-gray-100" ref={(el) => (bonusProductDropdownRefs.current[bonusKey] = el)}>
-                                          {filteredBonusProducts(bonusProductSearchTerms[bonusKey]).map((product, productIndex) => (
-                                            <div key={product._id} className={`p-2 hover:bg-emerald-50 cursor-pointer text-xs ${productIndex === selectedBonusProductIndex[bonusKey] ? "bg-emerald-100" : ""}`} onClick={() => handleBonusProductSelect(bonusIndex, product._id)}>
-                                              <div className="font-semibold text-gray-900">{product.productName}</div>
-                                              <ProductDetails item={product} className="text-[11px] text-gray-500 mt-0.5" />
-                                            </div>
-                                          ))}
-                                        </div>
-                                      )}
-                                      {bonusItem.productId && (
-                                        <div className="mt-1.5 p-2 bg-emerald-100/70 rounded-lg border border-emerald-200">
-                                          <div className="font-bold text-xs text-emerald-950">{bonusItem.productName}</div>
-                                          <ProductDetails item={bonusItem} className="text-[11px] text-emerald-700 font-semibold mt-0.5" />
-                                        </div>
-                                      )}
-                                    </div>
-                                  </div>
-                                  <div className="md:col-span-3">
-                                    <label className="block text-gray-700 text-xs font-bold mb-1">Bonus Qty</label>
-                                    <input id={`bonus-quantity-${bonusIndex}`} type="number" value={bonusItem.quantity} onChange={(e) => handleBonusInputChange(bonusIndex, "quantity", e.target.value)} className="w-full p-2 bg-white border border-gray-300 rounded-lg text-xs font-semibold" min="1" />
-                                  </div>
-                                  <div className="md:col-span-2">
-                                    <label className="block text-gray-700 text-xs font-bold mb-1">Price Tag</label>
-                                    <div className="p-2 bg-emerald-100/80 border border-emerald-200 rounded-lg text-xs font-bold text-emerald-800 text-center">FREE (Bonus)</div>
-                                  </div>
-                                  <div className="md:col-span-1 flex justify-end items-start pt-5">
-                                    <button type="button" onClick={() => removeBonusItem(bonusIndex)} className="p-2 bg-red-100 hover:bg-red-200 text-red-600 rounded-lg transition-colors" title="Remove bonus item">
-                                      <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" /></svg>
-                                    </button>
-                                  </div>
-                                </div>
-                              </div>
-                            )
-                          })}
-                        </div>
-                      )}
-                    </div>
-                  )}
-                </div>
-              </div>
-
-              {/* Keyboard shortcuts */}
-              <div className="mt-6 p-3.5 bg-slate-100/70 border border-slate-200 rounded-xl text-xs text-gray-600 flex flex-wrap justify-between items-center gap-2">
-                <div className="flex items-center gap-3">
-                  <span><kbd className="px-2 py-0.5 bg-white border border-gray-300 rounded text-[11px] font-semibold">Ctrl+Enter</kbd> Add item</span>
-                  <span><kbd className="px-2 py-0.5 bg-white border border-gray-300 rounded text-[11px] font-semibold">Ctrl+Shift+Enter</kbd> Done</span>
-                  <span><kbd className="px-2 py-0.5 bg-white border border-gray-300 rounded text-[11px] font-semibold">Ctrl+Shift+A</kbd> Add product</span>
-                  <span><kbd className="px-2 py-0.5 bg-white border border-gray-300 rounded text-[11px] font-semibold">Ctrl+B</kbd> Bonus item</span>
-                  <span><kbd className="px-2 py-0.5 bg-white border border-gray-300 rounded text-[11px] font-semibold">Esc</kbd> Close</span>
-                </div>
-                <button type="button" onClick={closeProductModal} className="text-gray-500 hover:text-gray-800 font-semibold transition-colors">Done <kbd className="ml-1 rounded bg-slate-200 px-1.5 py-0.5 text-[10px]">Ctrl+Shift+Enter</kbd></button>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
+      {editor.isOpen && <BillItemModal editor={editor} clientName={currentBillClient?.clientName} />}
 
       {/* ── Batch Saved Success Modal ────────────────────────────────────────── */}
       {savedBatchResult && (

@@ -4,7 +4,7 @@
   "description": "Offline Billing and Inventory Management Application",
   "main": "main.js",
   "scripts": {
-    "build-react": "webpack --mode=production",
+    "build-react": "webpack --mode=production && node --check build/index.js",
     "build-react-dev": "webpack --mode=development",
     "start": "npm run build-react-dev && electron .",
     "dev": "node scripts/dev.js",
@@ -15,21 +15,20 @@
     "build:win-all": "npm run build:win-installer && npm run build:win-portable",
     "build:mac": "npm run build-react && electron-builder --mac",
     "build:linux": "npm run build-react && electron-builder --linux",
-    "postinstall": "electron-builder install-app-deps",
     "build:win64": "npm run build-react && electron-builder --win --x64",
-    "dist": "npm run build-react && electron-builder --publish=never"
+    "dist": "npm run build-react && electron-builder --publish=never",
+    "test": "cross-env ELECTRON_RUN_AS_NODE=1 electron --test tests/*.test.cjs"
   },
   "author": "",
   "license": "ISC",
   "dependencies": {
-    "better-sqlite3": "9.4.3",
-    "electron-updater": "^6.8.9",
+    "better-sqlite3": "^13.2.0",
+    "electron-updater": "^6.8.11",
     "pdf-lib": "^1.17.1",
     "react": "^18.2.0",
     "react-dom": "^18.2.0",
     "react-hot-toast": "^2.4.1",
-    "react-router-dom": "^6.14.1",
-    "uuid": "^11.1.0"
+    "react-router-dom": "^7.18.8"
   },
   "devDependencies": {
     "@babel/core": "^7.22.5",
@@ -40,14 +39,14 @@
     "concurrently": "^10.0.3",
     "cross-env": "^7.0.3",
     "css-loader": "^6.8.1",
-    "electron": "^25.2.0",
-    "electron-builder": "^26.0.12",
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0",
     "postcss": "^8.4.24",
     "postcss-loader": "^7.3.3",
     "style-loader": "^3.3.3",
     "tailwindcss": "^3.3.2",
     "tailwindcss-animate": "^1.0.6",
-    "webpack": "^5.88.0",
+    "webpack": "5.106.0",
     "webpack-cli": "^5.1.4"
   },
   "build": {
@@ -107,6 +106,12 @@
         "owner": "ShoaibFazeel",
         "repo": "Offline-Billing-System"
       }
-    ]
+    ],
+    "npmRebuild": false
+  },
+  "overrides": {
+    "electron-updater": {
+      "semver": "^7.8.6"
+    }
   }
 }

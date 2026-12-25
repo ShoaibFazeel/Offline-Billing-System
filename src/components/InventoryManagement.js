@@ -5,11 +5,13 @@ import { useLocation } from "react-router-dom"
 import toast from "react-hot-toast"
 import { useLazyData } from "../hooks/useLazyData"
 import dataService from "../services/DataService"
+import { getKnownPurchasePrice } from "../services/billItems"
 import storageService from "../services/StorageService"
 
 const emptyProduct = {
   productName: "",
   productPrice: 0,
+  purchasePrice: "",
   hasInfiniteQuantity: true,
   quantity: 0,
   companyName: "",
@@ -173,6 +175,7 @@ function InventoryManagement() {
       ...product,
       hasInfiniteQuantity: product.hasInfiniteQuantity !== undefined ? product.hasInfiniteQuantity : true,
       quantity: product.quantity || 0,
+      purchasePrice: getKnownPurchasePrice(product) || "",
     }
     openProductModal(productToEdit, true)
   }
@@ -448,6 +451,23 @@ function InventoryManagement() {
                     step="0.01"
                     min="0"
                     required
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-gray-700 text-xs font-bold uppercase tracking-wider mb-1.5" htmlFor="purchasePrice">
+                    Purchase Price <span className="normal-case font-medium text-gray-400">(optional)</span>
+                  </label>
+                  <input
+                    type="number"
+                    id="purchasePrice"
+                    name="purchasePrice"
+                    value={currentProduct.purchasePrice}
+                    onChange={handleInputChange}
+                    className="w-full p-2.5 bg-slate-50 border border-gray-300 rounded-xl text-sm font-medium focus:ring-2 focus:ring-blue-500"
+                    placeholder="What you pay, for profit reports"
+                    step="0.01"
+                    min="0"
                   />
                 </div>
 

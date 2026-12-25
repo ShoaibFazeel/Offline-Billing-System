@@ -5,11 +5,11 @@ This guide will help you build Windows `.exe` files (installer and portable) for
 ## Prerequisites
 
 ### On Windows (Recommended)
-- Node.js 16+ and npm
+- Node.js 22+ and npm
 - No additional software needed
 
 ### On macOS/Linux
-- Node.js 16+ and npm
+- Node.js 22+ and npm
 - **Wine** (required for Windows builds)
 
 #### Installing Wine:

@@ -7,31 +7,8 @@ import configService from "../services/ConfigService"
 import { useLazyData } from "../hooks/useLazyData"
 import dataService from "../services/DataService"
 import storageService from "../services/StorageService"
-
-/** An amount that stays masked until its button is clicked */
-function HiddenAmount({ amount, label, className }) {
-  const [isVisible, setIsVisible] = useState(false)
-
-  return (
-    <button
-      type="button"
-      onClick={() => setIsVisible(!isVisible)}
-      className={`flex items-center gap-2 ${className}`}
-      title={isVisible ? "Click to hide" : "Click to show"}
-      aria-label={`${isVisible ? "Hide" : "Show"} ${label}`}
-    >
-      <span>
-        {isVisible
-          ? `PKR ${amount.toLocaleString("en-PK", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
-          : "******"}
-      </span>
-      <svg className="w-4 h-4 opacity-70" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" />
-        {!isVisible && <path strokeLinecap="round" strokeWidth="2" d="M4 4l16 16" />}
-      </svg>
-    </button>
-  )
-}
+import { useRunOnce } from "../hooks/useRunOnce"
+import HiddenAmount from "./HiddenAmount"
 
 function BillHistory() {
   const [dateFilter, setDateFilter] = useState(() => ({
@@ -56,8 +33,8 @@ function BillHistory() {
   })
 
   const [searchTerm, setSearchTerm] = useState(() => storageService.getLocalItem("billHistorySearchTerm") || "")
-  const [confirmDeleteId, setConfirmDeleteId] = useState(null)
-  const [deletingId, setDeletingId] = useState(null)
+  const [confirmCancelId, setConfirmCancelId] = useState(null)
+  const [isCancelling, runOnce] = useRunOnce()
   const searchInputRef = useRef(null)
   const normalizedSearchTerm = searchTerm.trim().toLowerCase()
 
@@ -94,26 +71,21 @@ function BillHistory() {
     storageService.setLocalItem("billHistoryDateTo", "")
   }
 
-  const handleDeleteBill = (billId) => {
-    setConfirmDeleteId(billId)
-  }
-
-  const performDeleteBill = async (billId) => {
-    setDeletingId(billId)
-    try {
-      await window.api.deleteBill(billId)
-      toast.success("Bill deleted successfully")
-      dataService.invalidateCacheOnModification("bills")
-      dataService.invalidateCacheOnModification("products")
-      await refreshBills()
-    } catch (error) {
-      console.error("Error deleting bill:", error)
-      toast.error("Failed to delete bill")
-    } finally {
-      setDeletingId(null)
-      setConfirmDeleteId(null)
-    }
-  }
+  const cancelInvoice = (billId) =>
+    runOnce(async () => {
+      try {
+        await window.api.cancelBill(billId)
+        toast.success("Invoice cancelled")
+        dataService.invalidateCacheOnModification("bills")
+        dataService.invalidateCacheOnModification("products")
+        await refreshBills()
+      } catch (error) {
+        console.error("Error cancelling invoice:", error)
+        toast.error("Failed to cancel invoice")
+      } finally {
+        setConfirmCancelId(null)
+      }
+    })
 
   const handleViewBill = () => {
     storageService.setLocalItem("billSourcePage", "bills")
@@ -140,7 +112,7 @@ function BillHistory() {
   }, [bills])
 
   const grandTotal = Number(totalAmount || 0)
-  const shownRevenue = filteredBills.reduce((sum, bill) => sum + Number(bill.totalAmount || 0), 0)
+  const shownRevenue = filteredBills.reduce((sum, bill) => (bill.isCancelled ? sum : sum + Number(bill.totalAmount || 0)), 0)
 
   return (
     <div className="max-w-7xl mx-auto pb-12 px-2 sm:px-4">
@@ -154,7 +126,7 @@ function BillHistory() {
           </div>
           <div>
             <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight">Bill History & Invoices</h1>
-            <p className="text-blue-200 text-sm mt-0.5">View, filter, edit, or delete existing customer invoices</p>
+            <p className="text-blue-200 text-sm mt-0.5">View, filter, edit, or cancel existing customer invoices</p>
           </div>
         </div>
         <div className="flex items-center gap-3 bg-white/10 backdrop-blur-md px-4 py-2.5 rounded-xl border border-white/15">
@@ -286,13 +258,20 @@ function BillHistory() {
                       <span className="px-2.5 py-1 bg-blue-50 border border-blue-200 rounded-lg">
                         #{bill.billId ? bill.billId : bill._id.substring(0, 8)}
                       </span>
+                      {bill.isCancelled && (
+                        <div className="mt-2">
+                          <span className="px-2 py-0.5 bg-red-100 text-red-700 border border-red-200 text-[10px] font-extrabold uppercase rounded-md">
+                            Cancelled
+                          </span>
+                        </div>
+                      )}
                     </td>
                     <td className="px-6 py-4 whitespace-nowrap text-sm font-bold text-gray-900">{bill.clientName}</td>
                     <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">{bill.clientAddress || "-"}</td>
                     <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-600 font-medium">
                       {configService.formatDate(bill.billDate)}
                     </td>
-                    <td className="px-6 py-4 whitespace-nowrap text-sm font-extrabold text-gray-900">
+                    <td className={`px-6 py-4 whitespace-nowrap text-sm font-extrabold ${bill.isCancelled ? "text-gray-400 line-through" : "text-gray-900"}`}>
                       PKR {Number(bill.totalAmount || 0).toLocaleString("en-PK", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                     </td>
                     <td className="px-6 py-4 whitespace-nowrap text-sm text-right font-medium">
@@ -300,7 +279,7 @@ function BillHistory() {
                         <Link
                           to={`/bill/${bill._id}`}
                           className={`inline-flex items-center gap-1 px-3 py-1.5 bg-blue-50 text-blue-700 hover:bg-blue-100 rounded-xl text-xs font-bold transition-colors ${
-                            deletingId ? "opacity-50 pointer-events-none" : ""
+                            isCancelling ? "opacity-50 pointer-events-none" : ""
                           }`}
                           onClick={handleViewBill}
                         >
@@ -308,36 +287,34 @@ function BillHistory() {
                             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
                             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" />
                           </svg>
-                          View / Edit
+                          {bill.isCancelled ? "View" : "View / Edit"}
                         </Link>
 
-                        {confirmDeleteId === bill._id ? (
+                        {bill.isCancelled ? null : confirmCancelId === bill._id ? (
                           <div className="flex items-center gap-1">
                             <button
-                              onClick={() => performDeleteBill(bill._id)}
-                              disabled={deletingId === bill._id}
+                              onClick={() => cancelInvoice(bill._id)}
+                              disabled={isCancelling}
                               className="bg-red-600 hover:bg-red-700 text-white px-2.5 py-1 rounded-xl text-xs font-bold shadow-sm transition-all"
                             >
-                              {deletingId === bill._id ? "Deleting..." : "Confirm"}
+                              {isCancelling ? "Cancelling..." : "Yes, cancel invoice"}
                             </button>
                             <button
-                              onClick={() => setConfirmDeleteId(null)}
-                              disabled={!!deletingId}
+                              onClick={() => setConfirmCancelId(null)}
+                              disabled={isCancelling}
                               className="bg-gray-100 hover:bg-gray-200 text-gray-700 px-2 py-1 rounded-xl text-xs font-bold transition-all"
                             >
-                              Cancel
+                              Keep
                             </button>
                           </div>
                         ) : (
                           <button
-                            onClick={() => handleDeleteBill(bill._id)}
-                            className="inline-flex items-center gap-1 px-3 py-1.5 bg-red-50 text-red-600 hover:bg-red-100 rounded-xl text-xs font-bold transition-colors"
-                            disabled={!!deletingId}
+                            onClick={() => setConfirmCancelId(bill._id)}
+                            title="Returns the stock and leaves the bill out of sales. The invoice number stays used."
+                            className="px-3 py-1.5 bg-red-50 text-red-600 hover:bg-red-100 rounded-xl text-xs font-bold transition-colors"
+                            disabled={isCancelling}
                           >
-                            <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
-                            </svg>
-                            Delete
+                            Cancel Invoice
                           </button>
                         )}
                       </div>

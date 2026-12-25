@@ -1,10 +1,11 @@
 const { app, BrowserWindow, ipcMain, dialog, Menu } = require("electron")
 const path = require("path")
 const fs = require("fs")
-const { v4: uuidv4 } = require("uuid")
 const Database = require("better-sqlite3")
 const { importAllData: importJsonBackup } = require("./services/JsonBackupImporter.cjs")
 const { openApplicationDatabase } = require("./services/DatabaseBootstrap.cjs")
+const { createBillStore, createSchema, ensureItemsHaveIds, generateId } = require("./services/BillStore.cjs")
+const { toBillDate } = require("./services/billDates.cjs")
 const { shell } = require("electron")
 const os = require("os")
 const { autoUpdater } = require("electron-updater")
@@ -13,151 +14,24 @@ const { autoUpdater } = require("electron-updater")
 // Database bootstrap
 // ─────────────────────────────────────────────────────────────────
 let db = null
+let billStore = null
 const DB_PATH = () => path.join(app.getPath("userData"), "billing_system.sqlite")
 
 function run(sql, params = []) {
   return db.prepare(sql).run(...params)
 }
 
-/** Create all tables and indexes */
-function createSchema() {
-  db.exec(`
-    CREATE TABLE IF NOT EXISTS products (
-      _id TEXT PRIMARY KEY,
-      productName TEXT NOT NULL,
-      productPrice REAL DEFAULT 0,
-      purchasePrice REAL DEFAULT 0,
-      quantity INTEGER DEFAULT 0,
-      hasInfiniteQuantity INTEGER DEFAULT 1,
-      companyName TEXT DEFAULT '',
-      containerSize TEXT DEFAULT '',
-      batchNumber TEXT DEFAULT '',
-      codeNumber TEXT DEFAULT ''
-    );
-    CREATE INDEX IF NOT EXISTS idx_products_name ON products(productName);
-
-    CREATE TABLE IF NOT EXISTS clients (
-      _id TEXT PRIMARY KEY,
-      clientName TEXT NOT NULL,
-      clientNumber TEXT DEFAULT '',
-      clientAddress TEXT DEFAULT '',
-      isFiler INTEGER DEFAULT 0,
-      ntnNumber TEXT DEFAULT ''
-    );
-    CREATE INDEX IF NOT EXISTS idx_clients_name ON clients(clientName);
-
-    CREATE TABLE IF NOT EXISTS field_officers (
-      _id TEXT PRIMARY KEY,
-      name TEXT NOT NULL,
-      phoneNumber TEXT DEFAULT ''
-    );
-    CREATE INDEX IF NOT EXISTS idx_fo_name ON field_officers(name);
-
-    CREATE TABLE IF NOT EXISTS salesmen (
-      _id TEXT PRIMARY KEY,
-      name TEXT NOT NULL,
-      phoneNumber TEXT DEFAULT ''
-    );
-    CREATE INDEX IF NOT EXISTS idx_sm_name ON salesmen(name);
-
-    CREATE TABLE IF NOT EXISTS bills (
-      _id TEXT PRIMARY KEY,
-      billId INTEGER,
-      clientId TEXT DEFAULT '',
-      clientName TEXT DEFAULT '',
-      clientAddress TEXT DEFAULT '',
-      fieldOfficerId TEXT DEFAULT '',
-      salesmanId TEXT DEFAULT '',
-      billDate TEXT DEFAULT '',
-      totalAmount REAL DEFAULT 0,
-      items TEXT DEFAULT '[]'
-    );
-    CREATE INDEX IF NOT EXISTS idx_bills_date ON bills(billDate);
-    CREATE INDEX IF NOT EXISTS idx_bills_client ON bills(clientId);
-    CREATE INDEX IF NOT EXISTS idx_bills_id ON bills(billId);
-
-    CREATE TABLE IF NOT EXISTS client_products (
-      _id TEXT PRIMARY KEY,
-      clientId TEXT NOT NULL,
-      productId TEXT NOT NULL,
-      rate REAL DEFAULT 0,
-      discount REAL DEFAULT 0,
-      extraDiscount REAL DEFAULT 0,
-      lastUsed TEXT DEFAULT ''
-    );
-    CREATE UNIQUE INDEX IF NOT EXISTS idx_cp_unique ON client_products(clientId, productId);
-
-    CREATE TABLE IF NOT EXISTS settings (
-      type TEXT PRIMARY KEY,
-      data TEXT DEFAULT '{}'
-    );
-  `)
-
-  // Added after the first releases, so existing databases need the columns added
-  const productColumns = queryAll("PRAGMA table_info(products)").map((column) => column.name)
-  for (const column of ["batchNumber", "codeNumber"]) {
-    if (!productColumns.includes(column)) db.exec(`ALTER TABLE products ADD COLUMN ${column} TEXT DEFAULT ''`)
-  }
-}
-
-function toIsoDate(value) {
-  if (!value) return ""
-  const date = new Date(value)
-  if (Number.isNaN(date.getTime())) return ""
-  return date.toISOString()
-}
-
-function toBillDate(value) {
-  if (!value) return ""
-  if (typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value.trim())) {
-    return value.trim()
-  }
-  return toIsoDate(value)
-}
-
-function getBillCalendarDate(value) {
-  if (!value) return ""
-  const dateValue = String(value)
-  if (/^\d{4}-\d{2}-\d{2}$/.test(dateValue)) return dateValue
-
-  const date = new Date(dateValue)
-  if (Number.isNaN(date.getTime())) return ""
-  const year = date.getFullYear()
-  const month = String(date.getMonth() + 1).padStart(2, "0")
-  const day = String(date.getDate()).padStart(2, "0")
-  return `${year}-${month}-${day}`
-}
-
 /** Open the existing SQLite database with durable, disk-backed storage. */
 async function initDatabase() {
   const dbPath = DB_PATH()
-  const opened = await openApplicationDatabase({
-    Database,
-    dbPath,
-    createSchema: (openedDb) => {
-      db = openedDb
-      createSchema()
-    },
-  })
+  const opened = await openApplicationDatabase({ Database, dbPath, createSchema })
   db = opened.db
+  billStore = createBillStore(db)
 }
 
 // ─────────────────────────────────────────────────────────────────
 // Helpers
 // ─────────────────────────────────────────────────────────────────
-function generateId() {
-  return uuidv4()
-}
-
-function generateUniqueItemId() {
-  return `item_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`
-}
-
-function ensureItemsHaveIds(items) {
-  if (!Array.isArray(items)) return []
-  return items.map(item => ({ ...item, _id: item._id || generateUniqueItemId() }))
-}
-
 /** Run a SELECT and return rows as plain objects */
 function queryAll(sql, params = []) {
   return db.prepare(sql).all(...params)
@@ -189,17 +63,6 @@ function queryPaginated({ fromWhere, params = [], orderBy = "", limit = 0, offse
   return data
 }
 
-/** Parse a bill row: inflate items JSON and fix boolean/number fields */
-function parseBill(row) {
-  if (!row) return null
-  return {
-    ...row,
-    billDate: getBillCalendarDate(row.billDate),
-    items: (() => { try { return JSON.parse(row.items || "[]") } catch { return [] } })(),
-    totalAmount: Number(row.totalAmount || 0),
-  }
-}
-
 /** Parse a product row */
 function parseProduct(row) {
   if (!row) return null
@@ -216,28 +79,6 @@ function parseProduct(row) {
 function parseClient(row) {
   if (!row) return null
   return { ...row, isFiler: row.isFiler === 1 || row.isFiler === true }
-}
-
-/**
- * Update product quantities (add or subtract). Throws when there is not enough stock, so the
- * surrounding transaction rolls back and a later refund always matches what was deducted.
- */
-function updateProductQuantities(items, isRefund = false) {
-  const qtys = new Map()
-  for (const item of items) {
-    if (item.productId) {
-      qtys.set(item.productId, (qtys.get(item.productId) || 0) + (item.quantity || 0))
-    }
-  }
-  for (const [productId, qty] of qtys.entries()) {
-    const p = queryOne("SELECT * FROM products WHERE _id = ?", [productId])
-    if (!p || p.hasInfiniteQuantity === 1) continue
-    if (!isRefund && qty > Number(p.quantity)) {
-      throw new Error(`Insufficient stock for ${p.productName}. Available: ${p.quantity}, Required: ${qty}`)
-    }
-    const newQty = isRefund ? Number(p.quantity) + qty : Number(p.quantity) - qty
-    run("UPDATE products SET quantity = ? WHERE _id = ?", [newQty, productId])
-  }
 }
 
 // ─────────────────────────────────────────────────────────────────
@@ -398,7 +239,7 @@ ipcMain.handle("add-product", async (event, product) => {
     _id: product._id || generateId(),
     productName: product.productName || "",
     productPrice: Number(product.productPrice) || 0,
-    purchasePrice: Number(product.purchasePrice != null ? product.purchasePrice : product.productPrice) || 0,
+    purchasePrice: Number(product.purchasePrice) || 0,
     quantity: Number(product.quantity) || 0,
     hasInfiniteQuantity: product.hasInfiniteQuantity === false ? 0 : 1,
     companyName: product.companyName || "",
@@ -419,7 +260,7 @@ ipcMain.handle("update-product", async (event, product) => {
     [
       product.productName || "",
       Number(product.productPrice) || 0,
-      Number(product.purchasePrice != null ? product.purchasePrice : product.productPrice) || 0,
+      Number(product.purchasePrice) || 0,
       Number(product.quantity) || 0,
       product.hasInfiniteQuantity === false ? 0 : 1,
       product.companyName || "",
@@ -450,7 +291,7 @@ ipcMain.handle("import-products", async (event, products) => {
         _id: product._id || generateId(),
         productName: product.productName || "",
         productPrice: Number(product.productPrice) || 0,
-        purchasePrice: Number(product.purchasePrice != null ? product.purchasePrice : product.productPrice) || 0,
+        purchasePrice: Number(product.purchasePrice) || 0,
         quantity: Number(product.quantity) || 0,
         hasInfiniteQuantity: product.hasInfiniteQuantity === false ? 0 : 1,
         companyName: product.companyName || "",
@@ -465,11 +306,6 @@ ipcMain.handle("import-products", async (event, products) => {
     }
   })()
   return products.length
-})
-
-ipcMain.handle("update-existing-products-purchase-price", async () => {
-  run("UPDATE products SET purchasePrice = productPrice WHERE purchasePrice IS NULL OR purchasePrice = 0")
-  return { updated: 1 }
 })
 
 // ─────────────────────────────────────────────────────────────────
@@ -648,48 +484,7 @@ ipcMain.handle("import-salesmen", async (event, salesmen) => {
 // ─────────────────────────────────────────────────────────────────
 // BILLS
 // ─────────────────────────────────────────────────────────────────
-ipcMain.handle("get-bills", async (event, opts = {}) => {
-  const { search = "", limit = 0, offset = 0, fromDate = "", toDate = "" } = opts || {}
-  const whereClauses = []
-  const params = []
-
-  if (search) {
-    whereClauses.push("(clientName LIKE ? OR CAST(billId AS TEXT) LIKE ?)")
-    params.push(`%${search}%`, `%${search}%`)
-  }
-
-  if (fromDate) {
-    whereClauses.push("CASE WHEN length(billDate) = 10 THEN DATE(billDate) ELSE DATE(billDate, 'localtime') END >= ?")
-    params.push(fromDate)
-  }
-
-  if (toDate) {
-    whereClauses.push("CASE WHEN length(billDate) = 10 THEN DATE(billDate) ELSE DATE(billDate, 'localtime') END <= ?")
-    params.push(toDate)
-  }
-
-  const fromWhere = `FROM bills${whereClauses.length ? ` WHERE ${whereClauses.join(" AND ")}` : ""}`
-
-  const paginatedResult = queryPaginated({
-    fromWhere,
-    params,
-    orderBy: "billDate DESC, CAST(billId AS INTEGER) DESC",
-    limit,
-    offset,
-    parseRow: parseBill,
-  })
-  const totalAmountRow = queryOne(`SELECT COALESCE(SUM(totalAmount), 0) as totalAmount ${fromWhere}`, params)
-  if (Array.isArray(paginatedResult)) return paginatedResult
-
-  // All bills, whatever the search and date filters are
-  const overallAmountRow = queryOne("SELECT COALESCE(SUM(totalAmount), 0) as totalAmount FROM bills")
-
-  return {
-    ...paginatedResult,
-    totalAmount: Number(totalAmountRow?.totalAmount || 0),
-    overallAmount: Number(overallAmountRow?.totalAmount || 0),
-  }
-})
+ipcMain.handle("get-bills", async (event, opts) => billStore.getBills(opts || {}))
 
 ipcMain.handle("get-low-stock-products", async (event, opts = {}) => {
   const { threshold = 50, limit = 0, offset = 0 } = opts || {}
@@ -705,180 +500,24 @@ ipcMain.handle("get-low-stock-products", async (event, opts = {}) => {
   })
 })
 
-ipcMain.handle("get-dashboard-stats", async () => {
-  const products = Number(queryOne("SELECT COUNT(*) as cnt FROM products")?.cnt || 0)
-  const clients = Number(queryOne("SELECT COUNT(*) as cnt FROM clients")?.cnt || 0)
-  const bills = Number(queryOne("SELECT COUNT(*) as cnt FROM bills")?.cnt || 0)
-  const recentBills = queryAll(
-    "SELECT * FROM bills ORDER BY billDate DESC, CAST(billId AS INTEGER) DESC LIMIT 5"
-  ).map(parseBill)
-  return { products, clients, bills, recentBills }
-})
+ipcMain.handle("get-dashboard-stats", async () => billStore.getDashboardStats())
 
-ipcMain.handle("get-bill", async (event, billId) => {
-  const bill = parseBill(queryOne("SELECT * FROM bills WHERE _id = ?", [billId]))
-  // Older bills were saved without these details, so take them from the inventory
-  for (const item of bill?.items || []) {
-    const product = queryOne("SELECT companyName, containerSize, batchNumber, codeNumber FROM products WHERE _id = ?", [item.productId])
-    for (const field of ["companyName", "containerSize", "batchNumber", "codeNumber"]) {
-      item[field] = item[field] || product?.[field] || ""
-    }
-  }
-  return bill
-})
+ipcMain.handle("get-bill", async (event, billId) => billStore.getBill(billId))
 
-ipcMain.handle("get-latest-bill", async () => {
-  const latestBill = queryOne(
-    "SELECT * FROM bills WHERE billId IS NOT NULL ORDER BY CAST(billId AS INTEGER) DESC LIMIT 1"
-  )
-  return parseBill(latestBill)
-})
+ipcMain.handle("get-latest-bill", async () => billStore.getLatestBill())
 
-ipcMain.handle("add-bill", async (event, bill) => {
-  const billToSave = JSON.parse(JSON.stringify(bill))
-  billToSave.items = ensureItemsHaveIds(billToSave.items || [])
+ipcMain.handle("add-bill", async (event, bill) => billStore.addBills([bill])[0])
 
-  db.transaction(() => {
-    if (!billToSave.billId) {
-      const row = queryOne("SELECT MAX(CAST(billId AS INTEGER)) as maxId FROM bills WHERE billId IS NOT NULL")
-      billToSave.billId = (row && row.maxId) ? Number(row.maxId) + 1 : 1
-    }
-    billToSave._id = String(billToSave.billId)
-
-    run(
-      "INSERT OR REPLACE INTO bills(_id,billId,clientId,clientName,clientAddress,fieldOfficerId,salesmanId,billDate,totalAmount,items) VALUES(?,?,?,?,?,?,?,?,?,?)",
-      [
-        billToSave._id,
-        billToSave.billId,
-        billToSave.clientId || "",
-        billToSave.clientName || "",
-        billToSave.clientAddress || "",
-        billToSave.fieldOfficerId || "",
-        billToSave.salesmanId || "",
-        toBillDate(billToSave.billDate),
-        Number(billToSave.totalAmount) || 0,
-        JSON.stringify(billToSave.items),
-      ]
-    )
-
-    updateProductQuantities(billToSave.items)
-
-    for (const item of billToSave.items) {
-      if (!item.isBonus && item.productId) {
-        const cpId = queryOne("SELECT _id FROM client_products WHERE clientId=? AND productId=?", [billToSave.clientId, item.productId])
-        run(
-          "INSERT OR REPLACE INTO client_products(_id,clientId,productId,rate,discount,extraDiscount,lastUsed) VALUES(?,?,?,?,?,?,?)",
-          [cpId ? cpId._id : generateId(), billToSave.clientId, item.productId, item.rate || 0, item.discount || 0, item.extraDiscount || 0, toIsoDate(new Date())]
-        )
-      }
-    }
-  })()
-  return parseBill(queryOne("SELECT * FROM bills WHERE _id = ?", [billToSave._id]))
-})
-
-ipcMain.handle("add-bills", async (event, bills) => {
-  if (!Array.isArray(bills) || bills.length === 0) {
-    throw new Error("No bills provided to save")
-  }
-
-  const savedBills = []
-
-  db.transaction(() => {
-    const row = queryOne("SELECT MAX(CAST(billId AS INTEGER)) as maxId FROM bills WHERE billId IS NOT NULL")
-    let currentMaxId = (row && row.maxId) ? Number(row.maxId) : 0
-
-    for (const rawBill of bills) {
-      const billToSave = JSON.parse(JSON.stringify(rawBill))
-      billToSave.items = ensureItemsHaveIds(billToSave.items || [])
-
-      currentMaxId += 1
-      billToSave.billId = currentMaxId
-      billToSave._id = String(billToSave.billId)
-
-      run(
-        "INSERT OR REPLACE INTO bills(_id,billId,clientId,clientName,clientAddress,fieldOfficerId,salesmanId,billDate,totalAmount,items) VALUES(?,?,?,?,?,?,?,?,?,?)",
-        [
-          billToSave._id,
-          billToSave.billId,
-          billToSave.clientId || "",
-          billToSave.clientName || "",
-          billToSave.clientAddress || "",
-          billToSave.fieldOfficerId || "",
-          billToSave.salesmanId || "",
-          toBillDate(billToSave.billDate),
-          Number(billToSave.totalAmount) || 0,
-          JSON.stringify(billToSave.items),
-        ]
-      )
-
-      updateProductQuantities(billToSave.items)
-
-      for (const item of billToSave.items) {
-        if (!item.isBonus && item.productId) {
-          const cpId = queryOne("SELECT _id FROM client_products WHERE clientId=? AND productId=?", [billToSave.clientId, item.productId])
-          run(
-            "INSERT OR REPLACE INTO client_products(_id,clientId,productId,rate,discount,extraDiscount,lastUsed) VALUES(?,?,?,?,?,?,?)",
-            [cpId ? cpId._id : generateId(), billToSave.clientId, item.productId, item.rate || 0, item.discount || 0, item.extraDiscount || 0, toIsoDate(new Date())]
-          )
-        }
-      }
-
-      savedBills.push(parseBill(queryOne("SELECT * FROM bills WHERE _id = ?", [billToSave._id])))
-    }
-  })()
-
-  return savedBills
-})
+ipcMain.handle("add-bills", async (event, bills) => billStore.addBills(bills))
 
 ipcMain.handle("update-bill", async (event, bill) => {
-  const originalBill = parseBill(queryOne("SELECT * FROM bills WHERE _id = ?", [bill._id]))
-  if (!originalBill) throw new Error(`Bill ${bill._id} not found`)
-
-  const billToSave = JSON.parse(JSON.stringify(bill))
-  billToSave.items = ensureItemsHaveIds(billToSave.items || [])
-
-  db.transaction(() => {
-    updateProductQuantities(originalBill.items, true)
-    updateProductQuantities(billToSave.items)
-
-    run(
-      "UPDATE bills SET clientId=?,clientName=?,clientAddress=?,fieldOfficerId=?,salesmanId=?,billDate=?,totalAmount=?,items=? WHERE _id=?",
-      [
-        billToSave.clientId || "",
-        billToSave.clientName || "",
-        billToSave.clientAddress || "",
-        billToSave.fieldOfficerId || "",
-        billToSave.salesmanId || "",
-        toBillDate(billToSave.billDate),
-        Number(billToSave.totalAmount) || 0,
-        JSON.stringify(billToSave.items),
-        billToSave._id,
-      ]
-    )
-
-    for (const item of billToSave.items) {
-      if (!item.isBonus && item.productId) {
-        const cpId = queryOne("SELECT _id FROM client_products WHERE clientId=? AND productId=?", [billToSave.clientId, item.productId])
-        run(
-          "INSERT OR REPLACE INTO client_products(_id,clientId,productId,rate,discount,extraDiscount,lastUsed) VALUES(?,?,?,?,?,?,?)",
-          [cpId ? cpId._id : generateId(), billToSave.clientId, item.productId, item.rate || 0, item.discount || 0, item.extraDiscount || 0, toIsoDate(new Date())]
-        )
-      }
-    }
-  })()
+  billStore.updateBill(bill)
   return 1
 })
 
-ipcMain.handle("delete-bill", async (event, billId) => {
-  db.transaction(() => {
-    const bill = parseBill(queryOne("SELECT * FROM bills WHERE _id = ?", [billId]))
-    if (!bill) throw new Error("Bill not found")
-    if (bill.items && bill.items.length > 0) {
-      updateProductQuantities(bill.items, true)
-    }
-    run("DELETE FROM bills WHERE _id = ?", [billId])
-  })()
-  return { success: true, message: "Bill deleted successfully" }
+ipcMain.handle("cancel-bill", async (event, billId) => {
+  billStore.cancelBill(billId)
+  return { success: true }
 })
 
 ipcMain.handle("clear-bills", async () => {
@@ -901,10 +540,11 @@ ipcMain.handle("import-bills", async (event, bills) => {
         billDate: toBillDate(bill.billDate),
         totalAmount: Number(bill.totalAmount) || 0,
         items: JSON.stringify(ensureItemsHaveIds(bill.items || [])),
+        isCancelled: bill.isCancelled ? 1 : 0,
       }
       run(
-        "INSERT OR REPLACE INTO bills(_id,billId,clientId,clientName,clientAddress,fieldOfficerId,salesmanId,billDate,totalAmount,items) VALUES(?,?,?,?,?,?,?,?,?,?)",
-        [b._id, b.billId, b.clientId, b.clientName, b.clientAddress, b.fieldOfficerId, b.salesmanId, b.billDate, b.totalAmount, b.items]
+        "INSERT OR REPLACE INTO bills(_id,billId,clientId,clientName,clientAddress,fieldOfficerId,salesmanId,billDate,totalAmount,items,isCancelled) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+        [b._id, b.billId, b.clientId, b.clientName, b.clientAddress, b.fieldOfficerId, b.salesmanId, b.billDate, b.totalAmount, b.items, b.isCancelled]
       )
     }
   })()
@@ -914,33 +554,7 @@ ipcMain.handle("import-bills", async (event, bills) => {
 // ─────────────────────────────────────────────────────────────────
 // CLIENT-PRODUCT HISTORY
 // ─────────────────────────────────────────────────────────────────
-/** What the client was last given for a product. excludeBillId skips the bill being edited. */
-ipcMain.handle("get-client-product", async (event, { clientId, productId, excludeBillId = "" }) => {
-  const lastItem = queryOne(
-    `SELECT item.value AS data
-     FROM bills, json_each(CASE WHEN json_valid(bills.items) THEN bills.items ELSE '[]' END) AS item
-     WHERE bills.clientId = ? AND bills._id <> ?
-       AND json_extract(item.value, '$.productId') = ?
-       AND NOT COALESCE(json_extract(item.value, '$.isBonus'), 0)
-     ORDER BY bills.billDate DESC, bills.billId DESC
-     LIMIT 1`,
-    [clientId, excludeBillId, productId]
-  )
-  if (lastItem) {
-    const { rate, discount, extraDiscount, quantity } = JSON.parse(lastItem.data)
-    return {
-      rate: Number(rate) || 0,
-      discount: Number(discount) || 0,
-      extraDiscount: Number(extraDiscount) || 0,
-      quantity: Number(quantity) || 0,
-    }
-  }
-
-  // No bill left to look at: use the stored price history, which has no quantity
-  const row = queryOne("SELECT * FROM client_products WHERE clientId=? AND productId=?", [clientId, productId])
-  if (!row) return null
-  return { ...row, rate: Number(row.rate), discount: Number(row.discount), extraDiscount: Number(row.extraDiscount) }
-})
+ipcMain.handle("get-client-product", async (event, query) => billStore.getClientProduct(query))
 
 // ─────────────────────────────────────────────────────────────────
 // SETTINGS
@@ -981,7 +595,7 @@ ipcMain.handle("get-app-config", async () => {
 })
 
 ipcMain.handle("import-all-data", async (event, data) => {
-  importJsonBackup(db, data, { generateId, ensureItemsHaveIds, toIsoDate })
+  importJsonBackup(db, data)
   return { success: true }
 })
 

@@ -1,4 +1,4 @@
-import { PDFDocument, rgb, StandardFonts } from "pdf-lib"
+import { degrees, PDFDocument, rgb, StandardFonts } from "pdf-lib"
 import configService from "../services/ConfigService"
 import { enableUnicodeText } from "../services/pdfUnicode"
 
@@ -140,12 +140,18 @@ class PdfGenerator {
       this._drawTotalsBox(page, y, left, right, grossAmount, totalDiscount, bill.totalAmount, partyStatus, font, bold, italic, boldItalic)
       this._drawFooter(page, bill.totalAmount, 70, left, right, font, bold, italic, boldItalic, pageNo)
       this._drawWarrantyBox(page, left, 70, font, bold, italic, boldItalic, right)
+      if (bill.isCancelled) pdfDoc.getPages().forEach((invoicePage) => this._drawCancelledStamp(invoicePage, bold))
 
       return await pdfDoc.save()
     } catch (error) {
       console.error("Error generating PDF:", error)
       throw error
     }
+  }
+
+  /** So that a cancelled invoice can't be passed off as a valid one */
+  _drawCancelledStamp(page, bold) {
+    page.drawText("CANCELLED", { x: 65, y: 190, size: 58, font: bold, color: rgb(0.85, 0.1, 0.1), opacity: 0.35, rotate: degrees(40) })
   }
 
   _drawHeader(page, companyInfo, y, font, bold, italic, boldItalic) {

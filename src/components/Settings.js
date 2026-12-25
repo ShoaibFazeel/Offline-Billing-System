@@ -155,7 +155,6 @@ function Settings() {
       const success = await configService.updateConfig(appConfig)
       if (success) {
         toast.success("Application configuration saved successfully")
-        toast.info("Application will reflect changes on next interaction.")
       } else {
         toast.error("Failed to save application configuration")
       }
