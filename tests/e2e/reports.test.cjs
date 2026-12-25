@@ -36,7 +36,7 @@ const checkPdfs = async () => {
 
 test("daily sales: today's bills without cancelled ones, with profit", async () => {
   await generate()
-  await page.getByText("Total Invoices: 2").waitFor()
+  await page.locator("dl > div", { hasText: /^Total Invoices2$/ }).waitFor() // the label and its number
   await page.getByText("PKR 500.00").first().waitFor()
   await app.button("Show profit").click()
   await page.getByText("PKR 120.00").waitFor() // 3 x 100 - 3 x 60. Tablet has no known cost.
@@ -101,7 +101,7 @@ test("a user without profit access gets the report without profit", async () => 
   await app.go("/reports")
   await app.button("Daily Sale Report").click()
   await generate()
-  await page.getByText("Total Invoices: 2").waitFor()
+  await page.locator("dl > div", { hasText: /^Total Invoices2$/ }).waitFor() // the label and its number
   assert.equal(await page.getByText("Profit", { exact: true }).count(), 0)
 })
 

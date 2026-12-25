@@ -3,7 +3,7 @@ import toast from "react-hot-toast"
 import { useRunOnce } from "../hooks/useRunOnce"
 import { useSession } from "../hooks/useSession"
 import { getApiErrorMessage } from "../services/apiError"
-import { primaryButtonClass, TextField } from "./FormFields"
+import { TextField } from "./FormFields"
 
 /** Lets the logged-in user change their own username and password */
 export default function AccountForm({ submitLabel, passwordRequired = false }) {
@@ -47,7 +47,7 @@ export default function AccountForm({ submitLabel, passwordRequired = false }) {
         hint={passwordRequired ? "At least 6 characters" : "At least 6 characters. Leave blank to keep your current password."}
       />
       <TextField id="repeatedPassword" label="Repeat New Password" type="password" value={repeatedPassword} onChange={setRepeatedPassword} required={passwordRequired || newPassword !== ""} />
-      <button type="submit" disabled={isBusy} className={primaryButtonClass}>
+      <button type="submit" disabled={isBusy} className="pill-dark">
         {isBusy ? "Saving..." : submitLabel}
       </button>
     </form>

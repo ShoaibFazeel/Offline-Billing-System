@@ -2,7 +2,7 @@ import { useState } from "react"
 import toast from "react-hot-toast"
 import { useSession } from "../../hooks/useSession"
 import configService, { getLocalTimeZone } from "../../services/ConfigService"
-import { primaryButtonClass, SelectField } from "../FormFields"
+import { SelectField } from "../FormFields"
 import { SectionTitle } from "../PageParts"
 
 const LOCALES = [
@@ -67,17 +67,17 @@ export default function ApplicationSettings() {
             onChange={(timezone) => setConfig({ ...config, timezone })}
           />
 
-          <div className="p-4 bg-slate-50 rounded-xl border border-gray-200">
-            <h4 className="text-xs font-extrabold text-gray-700 uppercase tracking-wider mb-2">Live Preview</h4>
-            <p className="text-sm text-gray-700">
+          <div className="tile">
+            <h4 className="mb-1 text-sm font-semibold">Live Preview</h4>
+            <p className="text-sm text-ink-soft">
               Date: <strong>{now.toLocaleDateString(config.locale, { timeZone: config.timezone })}</strong>
             </p>
-            <p className="text-sm text-gray-700 mt-1">
+            <p className="text-sm text-ink-soft mt-1">
               Time: <strong>{now.toLocaleTimeString(config.locale, { timeZone: config.timezone })}</strong>
             </p>
           </div>
 
-          {canEdit && <button type="submit" className={primaryButtonClass}>Save Application Settings</button>}
+          {canEdit && <button type="submit" className="pill-dark">Save Application Settings</button>}
         </fieldset>
       </form>
     </div>

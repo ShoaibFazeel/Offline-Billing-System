@@ -8,7 +8,7 @@ import { DOCUMENT_TYPES } from "../../printing/documentTypes"
 import { TABLE_ID, clearDesign, moveItems, resizeItem, showTable, updateTable } from "../../printing/editing"
 import { layoutDocument } from "../../printing/layout"
 import { loadTextMeasure, openPdf, renderPdf } from "../../printing/pdf"
-import { primaryButtonClass } from "../FormFields"
+import { askToConfirm } from "../../services/confirm"
 import DesignCanvas, { getShownPositions } from "./DesignCanvas"
 import { AddPanel, ElementPanel, PagePanel, TablePanel } from "./DesignPanels"
 import { CheckField, NumberField, panelButtonClass } from "./PanelFields"
@@ -156,8 +156,14 @@ function DesignEditor({ documentType, printer, savedDesign, companyInfo, onSave,
     setIsSaving(false)
   }
 
-  const close = () => {
-    if (!isChanged || window.confirm("Close without saving your changes?")) onClose()
+  const close = async () => {
+    const question = {
+      title: "Close without saving?",
+      message: "Your changes to this design are lost when you close it.",
+      confirmLabel: "Close",
+      cancelLabel: "Keep editing",
+    }
+    if (!isChanged || (await askToConfirm(question))) onClose()
   }
 
   const resetToDefault = () => {
@@ -207,8 +213,8 @@ function DesignEditor({ documentType, printer, savedDesign, companyInfo, onSave,
   })
 
   const renderEditPanel = () => {
-    if (selectedIds.length === 0) return <p className="text-sm text-slate-500">Click something on the page to change it. Hold Shift to select several.</p>
-    if (selectedIds.length > 1) return <p className="text-sm text-slate-600">{selectedIds.length} things selected. Drag them, or move them with the arrow keys.</p>
+    if (selectedIds.length === 0) return <p className="text-sm text-ink-soft">Click something on the page to change it. Hold Shift to select several.</p>
+    if (selectedIds.length > 1) return <p className="text-sm text-ink-soft">{selectedIds.length} things selected. Drag them, or move them with the arrow keys.</p>
     if (selectedIds[0] === TABLE_ID) return <TablePanel documentType={documentType} design={design} onChange={change} />
     if (!selectedElement || !pages) return null
     return <ElementPanel key={selectedElement.id} documentType={documentType} design={design} element={selectedElement} shown={getShown()} onChange={change} />
@@ -218,26 +224,26 @@ function DesignEditor({ documentType, printer, savedDesign, companyInfo, onSave,
   const panels = [["add", "Add"], ["edit", "Selected"], ["page", "Page"]]
 
   return createPortal(
-    <div className="fixed inset-0 z-40 bg-slate-200 flex flex-col" role="dialog" aria-label="Design editor">
-      <header className="bg-white border-b border-slate-300 px-4 py-2.5 flex flex-wrap items-center gap-2">
+    <div className="fixed inset-0 z-40 bg-sand flex flex-col" role="dialog" aria-label="Design editor">
+      <header className="border-b border-ink/10 bg-paper px-4 py-3 flex flex-wrap items-center gap-2">
         <button type="button" className={panelButtonClass} onClick={close}>← Back</button>
-        <h2 className="text-base font-bold text-slate-900 mx-2">
-          {DOCUMENT_TYPES[documentType].label} <span className="font-medium text-slate-500">({printer === "thermal" ? "thermal printer" : "normal printer"})</span>
+        <h2 className="mx-2 text-lg font-semibold tracking-tight">
+          {DOCUMENT_TYPES[documentType].label} <span className="font-normal text-ink-soft">({printer === "thermal" ? "thermal printer" : "normal printer"})</span>
         </h2>
         <button type="button" className={panelButtonClass} disabled={!canUndo} onClick={undo}>Undo</button>
         <button type="button" className={panelButtonClass} disabled={!canRedo} onClick={redo}>Redo</button>
         <button type="button" className={panelButtonClass} onClick={resetToDefault}>Default template</button>
           <button type="button" className={panelButtonClass} onClick={startEmpty}>Empty page</button>
         <div className="ml-auto flex items-center gap-2">
-          {isChanged && <span className="text-xs font-medium text-amber-700">Not saved</span>}
+          {isChanged && <span className="text-xs font-semibold text-warn-text">Not saved</span>}
           <button type="button" className={panelButtonClass} disabled={!pages} onClick={openTestPdf}>Open test PDF</button>
-          <button type="button" className={primaryButtonClass} disabled={!isChanged || isSaving} onClick={save}>Save</button>
+          <button type="button" className="pill-dark px-5 py-1.5" disabled={!isChanged || isSaving} onClick={save}>Save</button>
         </div>
       </header>
 
       <div className="flex-1 flex min-h-0">
         <main className="flex-1 min-w-0 flex flex-col">
-          <div className="flex flex-wrap items-end gap-4 px-4 py-2 bg-slate-100 border-b border-slate-300">
+          <div className="flex flex-wrap items-end gap-4 px-4 py-2 border-b border-ink/10 bg-paper/60">
             <div className="w-36"><NumberField label="Items in the example" value={itemCount} min={1} max={200} step={1} onChange={(count) => setItemCount(Math.round(count))} /></div>
             {hasBonus && <div className="w-36"><NumberField label="Bonus items" value={bonusCount} max={200} step={1} onChange={(count) => setBonusCount(Math.round(count))} /></div>}
             <div className="flex items-center gap-1">
@@ -246,22 +252,22 @@ function DesignEditor({ documentType, printer, savedDesign, companyInfo, onSave,
               <button type="button" className={panelButtonClass} aria-label="Zoom in" onClick={() => setScale((current) => Math.min(12, current * 1.2))}>+</button>
             </div>
             <div className="pb-1.5"><CheckField label="Snap in line" checked={isSnapping} onChange={setIsSnapping} /></div>
-            {!hasTable && <p className="pb-1.5 text-xs font-medium text-amber-700">There is no item table, so no items are printed. Add one under Add.</p>}
-            {isOutside && <p className="pb-1.5 text-xs font-medium text-amber-700">Something is outside the page. "Fit to page width" is under Page.</p>}
+            {!hasTable && <p className="pb-1.5 text-xs font-semibold text-warn-text">There is no item table, so no items are printed. Add one under Add.</p>}
+            {isOutside && <p className="pb-1.5 text-xs font-semibold text-warn-text">Something is outside the page. "Fit to page width" is under Page.</p>}
           </div>
           <div ref={canvasArea} className="flex-1 overflow-auto p-6" onPointerDown={(event) => event.button === 0 && setSelectedIds([])}>
             {pages ? (
               <DesignCanvas design={design} pages={pages} scale={scale} isSnapping={isSnapping} selectedIds={selectedIds} onSelect={select} onChange={change} onDropNew={handleDropNew} />
             ) : (
-              <p className="text-center text-sm text-slate-500 mt-10">Loading...</p>
+              <p className="text-center text-sm text-ink-soft mt-10">Loading...</p>
             )}
           </div>
         </main>
 
-        <aside className="w-80 shrink-0 bg-slate-50 border-l border-slate-300 flex flex-col">
-          <div className="flex border-b border-slate-300" role="tablist">
+        <aside className="w-80 shrink-0 border-l border-ink/10 bg-paper flex flex-col">
+          <div className="mx-4 mt-3 flex gap-1 rounded-full bg-ink/5 p-1" role="tablist">
             {panels.map(([id, label]) => (
-              <button key={id} type="button" role="tab" aria-selected={panel === id} onClick={() => setPanel(id)} className={`flex-1 py-2.5 text-sm font-semibold ${panel === id ? "text-blue-700 border-b-2 border-blue-600 bg-white" : "text-slate-600 hover:bg-slate-100"}`}>
+              <button key={id} type="button" role="tab" aria-selected={panel === id} onClick={() => setPanel(id)} className={`pill flex-1 px-3 py-1.5 ${panel === id ? "bg-main text-on-main" : "hover:bg-surface"}`}>
                 {label}
               </button>
             ))}
@@ -278,7 +284,7 @@ function DesignEditor({ documentType, printer, savedDesign, companyInfo, onSave,
                 {selectedIds.length > 0 && (
                   <div className="flex gap-2 mb-5">
                     {canCopy && <button type="button" className={panelButtonClass} onClick={duplicateSelected}>Copy</button>}
-                    <button type="button" className={`${panelButtonClass} text-red-600`} onClick={deleteSelected}>Delete</button>
+                    <button type="button" className={`${panelButtonClass} text-danger-text`} onClick={deleteSelected}>Delete</button>
                   </div>
                 )}
                 {renderEditPanel()}
@@ -286,7 +292,7 @@ function DesignEditor({ documentType, printer, savedDesign, companyInfo, onSave,
             )}
             {panel === "page" && <PagePanel design={design} printer={printer} onChange={change} />}
           </div>
-          <p className="border-t border-slate-300 px-4 py-2.5 text-xs text-slate-500">
+          <p className="border-t border-ink/10 px-4 py-2.5 text-xs text-ink-soft">
             Arrow keys move, with Shift in larger steps. Ctrl + arrows resize. Ctrl + Z undoes.
           </p>
         </aside>

@@ -4,8 +4,9 @@ import { completeSettings, readDesignFile, toDesignFile } from "../../printing/d
 import { DOCUMENT_TYPES } from "../../printing/documentTypes"
 import { downloadFile } from "../../printing/pdf"
 import { getApiErrorMessage } from "../../services/apiError"
+import { askToConfirm } from "../../services/confirm"
+import { SectionTitle } from "../PageParts"
 import DesignEditor from "./DesignEditor"
-import { panelButtonClass } from "./PanelFields"
 
 const PRINTERS = [["normal", "Normal printer"], ["thermal", "Thermal printer"]]
 
@@ -58,7 +59,12 @@ function BillDesigns() {
       if (!file) return
       try {
         const imported = readDesignFile(await file.text())
-        if (window.confirm("Replace all designs with the ones in this file?")) await save(imported, "Designs imported")
+        const question = {
+          title: "Replace all designs?",
+          message: "The designs in this file take the place of all your current ones.",
+          confirmLabel: "Replace designs",
+        }
+        if (await askToConfirm(question)) await save(imported, "Designs imported")
       } catch (error) {
         toast.error(error.message)
       }
@@ -66,40 +72,41 @@ function BillDesigns() {
     input.click()
   }
 
-  if (!saved) return <p className="text-sm text-gray-500">Loading designs...</p>
+  if (!saved) return <p className="text-sm text-ink-soft">Loading designs...</p>
 
   return (
     <div>
-      <div className="flex flex-wrap items-start justify-between gap-3 mb-6">
-        <div>
-          <h2 className="text-xl font-extrabold text-gray-900">Bill Design</h2>
-          <p className="text-sm text-gray-500 mt-1">Choose the printer for each PDF and change how it looks. Only Tech Admin can see this.</p>
-        </div>
+      <div className="mb-6 flex flex-wrap items-start justify-between gap-3">
+        <SectionTitle
+          className=""
+          title="Bill Design"
+          subtitle="Choose the printer for each PDF and change how it looks. Only Tech Admin can see this."
+        />
         <div className="flex gap-2">
-          <button type="button" className={panelButtonClass} onClick={importDesigns}>Import designs</button>
-          <button type="button" className={panelButtonClass} onClick={exportDesigns}>Export designs</button>
+          <button type="button" className="pill-light" onClick={importDesigns}>Import designs</button>
+          <button type="button" className="pill-light" onClick={exportDesigns}>Export designs</button>
         </div>
       </div>
 
-      <div className="border border-gray-200 rounded-xl divide-y divide-gray-200">
+      <div className="tile divide-y divide-ink/10 px-5 py-1">
         {Object.entries(DOCUMENT_TYPES).map(([documentType, { label }]) => {
           const { printer } = settings[documentType]
           return (
-            <div key={documentType} data-document={documentType} className="p-4 flex flex-wrap items-center gap-4">
+            <div key={documentType} data-document={documentType} className="flex flex-wrap items-center gap-3 py-4">
               <div className="flex-1 min-w-[180px]">
-                <h3 className="font-bold text-gray-900">{label}</h3>
-                <p className="text-xs text-gray-500">{describePage(settings[documentType][printer].page)}</p>
+                <h3 className="font-semibold">{label}</h3>
+                <p className="text-xs text-ink-soft">{describePage(settings[documentType][printer].page)}</p>
               </div>
               <select
                 aria-label={`Printer for ${label}`}
                 value={printer}
                 onChange={(event) => saveDocument(documentType, { printer: event.target.value }, `${label} is now for the ${event.target.value} printer`)}
-                className="px-3 py-2 border border-gray-300 rounded-lg text-sm bg-white"
+                className="field w-auto py-1.5"
               >
                 {PRINTERS.map(([value, name]) => <option key={value} value={value}>{name}</option>)}
               </select>
               {PRINTERS.map(([value]) => (
-                <button key={value} type="button" className={panelButtonClass} onClick={() => setEditing({ documentType, printer: value })}>
+                <button key={value} type="button" className="pill-light px-4 py-1.5" onClick={() => setEditing({ documentType, printer: value })}>
                   Edit {value} design
                 </button>
               ))}

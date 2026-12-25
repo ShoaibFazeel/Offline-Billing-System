@@ -35,18 +35,18 @@ export function AddPanel({ documentType, hasTable, onAdd, onAddImage }) {
       draggable
       onDragStart={(event) => event.dataTransfer.setData("application/x-design-item", JSON.stringify(item))}
       onClick={() => onAdd(item)}
-      className={`${panelButtonClass} text-left cursor-grab`}
+      className={`${panelButtonClass} justify-start text-left cursor-grab`}
     >
       {label}
     </button>
   )
   return (
     <>
-      <p className="text-xs text-slate-500 mb-4">Click to add, or drag onto the page.</p>
+      <p className="text-xs text-ink-soft mb-4">Click to add, or drag onto the page.</p>
       <Section title="Basic">
         <div className="grid grid-cols-2 gap-2">
           {shapes.map(([label, item]) => renderItem(label, item))}
-          <button type="button" onClick={onAddImage} className={`${panelButtonClass} text-left`}>Logo or image</button>
+          <button type="button" onClick={onAddImage} className={`${panelButtonClass} justify-start text-left`}>Logo or image</button>
         </div>
       </Section>
       <Section title="Values filled in by the app">
@@ -181,8 +181,8 @@ export function TablePanel({ documentType, design, onChange }) {
           const name = isCustomColumn(column.key) ? column.label || "Column without heading" : getColumnName(documentType, column.key)
           const content = getColumnText(column)
           return (
-            <details key={column.key} open={column.key === newKey || undefined} className="border border-slate-200 rounded-lg bg-white">
-              <summary className="px-3 py-2 text-sm font-medium text-slate-800 cursor-pointer">{name}</summary>
+            <details key={column.key} open={column.key === newKey || undefined} className="rounded-2xl bg-surface/70">
+              <summary className="px-3 py-2 text-sm font-medium cursor-pointer">{name}</summary>
               <div className="px-3 pb-3 space-y-2">
                 <TextArea label="Shows" hint="Mix values and your own text. Press Enter for a new line in the same cell." value={content} onChange={setColumn(column.key, "text")} />
                 <SelectField
@@ -204,7 +204,7 @@ export function TablePanel({ documentType, design, onChange }) {
                 <div className="flex gap-2">
                   <button type="button" className={panelButtonClass} disabled={index === 0} onClick={() => moveColumn(index, -1)} aria-label={`Move ${name} left`}>← Left</button>
                   <button type="button" className={panelButtonClass} disabled={index === table.columns.length - 1} onClick={() => moveColumn(index, 1)} aria-label={`Move ${name} right`}>Right →</button>
-                  <button type="button" className={`${panelButtonClass} text-red-600`} disabled={table.columns.length === 1} onClick={() => changeColumns((columns) => columns.filter(({ key }) => key !== column.key))} aria-label={`Remove ${name}`}>Remove</button>
+                  <button type="button" className={`${panelButtonClass} text-danger-text`} disabled={table.columns.length === 1} onClick={() => changeColumns((columns) => columns.filter(({ key }) => key !== column.key))} aria-label={`Remove ${name}`}>Remove</button>
                 </div>
               </div>
             </details>
@@ -221,7 +221,7 @@ export function TablePanel({ documentType, design, onChange }) {
         )}
       </Section>
       <Section title="Rows">
-        {!design.page.continuous && <p className="text-xs text-slate-500">The items fill the dashed frame. Resize it to leave more or less room for them.</p>}
+        {!design.page.continuous && <p className="text-xs text-ink-soft">The items fill the dashed frame. Resize it to leave more or less room for them.</p>}
         <div className="grid grid-cols-2 gap-2">
           {!design.page.continuous && <NumberField label="Most rows per page" hint="0 = as many as fit" value={table.maxRows} max={1000} step={1} onChange={(rows) => set("maxRows")(Math.round(rows))} />}
           <NumberField label="Space in rows (mm)" value={table.rowPadding} max={50} step={0.1} onChange={set("rowPadding")} />
@@ -263,7 +263,7 @@ export function PagePanel({ design, printer, onChange }) {
       <Section title={isThermal ? "Thermal paper" : "Page size"}>
         <div className="flex flex-wrap gap-2">
           {presets.map(({ label, ...size }) => (
-            <button key={label} type="button" aria-pressed={isPreset(size)} onClick={() => setPage(size)} className={`${panelButtonClass} ${isPreset(size) ? "!border-blue-600 !text-blue-700" : ""}`}>
+            <button key={label} type="button" aria-pressed={isPreset(size)} onClick={() => setPage(size)} className={`${panelButtonClass} ${isPreset(size) ? "!bg-main !text-on-main" : ""}`}>
               {label}
             </button>
           ))}
@@ -288,7 +288,7 @@ export function PagePanel({ design, printer, onChange }) {
         )}
       </Section>
       <Section title="After changing the size">
-        <p className="text-xs text-slate-500">Stretches or shrinks everything sideways to fill the page between its margins.</p>
+        <p className="text-xs text-ink-soft">Stretches or shrinks everything sideways to fill the page between its margins.</p>
         <button type="button" className={panelButtonClass} onClick={() => onChange(fitToPage)}>Fit to page width</button>
       </Section>
     </>

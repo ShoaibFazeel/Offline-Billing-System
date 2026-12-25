@@ -1,10 +1,12 @@
 const { randomUUID } = require("crypto")
 const { toIsoDate, toBillDate, getBillCalendarDate } = require("./billDates.cjs")
-const { calculateBillTotal, calculateItemTotal, completeItems, findBillProblem } = require("./billRules.cjs")
+const { calculateBillTotal, calculateItemTotal, completeItems, findBillProblem, isCalendarDate, roundMoney } = require("./billRules.cjs")
 const { createQueries } = require("./Database.cjs")
 const { createSettingsStore } = require("./SettingsStore.cjs")
 
 const LAST_BILL_NUMBER = "last-bill-number"
+/** The day of a bill in SQL. Old bills can have a time too. */
+const CALENDAR_DATE = "CASE WHEN length(billDate) = 10 THEN DATE(billDate) ELSE DATE(billDate, 'localtime') END"
 // Older bills were saved without these details
 const PRODUCT_DETAILS = ["companyName", "containerSize", "batchNumber", "codeNumber"]
 
@@ -199,7 +201,6 @@ function createBillStore(db, { recordActivity = () => {}, canReduceBills = () =>
 
   /** All matching bills, or with a limit one page of them plus totals. Totals never count cancelled bills. */
   function getBills({ search = "", limit = 0, offset = 0, fromDate = "", toDate = "", excludeCancelled = false } = {}) {
-    const calendarDate = "CASE WHEN length(billDate) = 10 THEN DATE(billDate) ELSE DATE(billDate, 'localtime') END"
     const conditions = []
     const params = []
     if (search) {
@@ -207,11 +208,11 @@ function createBillStore(db, { recordActivity = () => {}, canReduceBills = () =>
       params.push(`%${search}%`, `%${search}%`)
     }
     if (fromDate) {
-      conditions.push(`${calendarDate} >= ?`)
+      conditions.push(`${CALENDAR_DATE} >= ?`)
       params.push(fromDate)
     }
     if (toDate) {
-      conditions.push(`${calendarDate} <= ?`)
+      conditions.push(`${CALENDAR_DATE} <= ?`)
       params.push(toDate)
     }
     if (excludeCancelled) conditions.push("isCancelled = 0")
@@ -278,8 +279,25 @@ function createBillStore(db, { recordActivity = () => {}, canReduceBills = () =>
     }
   }
 
+  /** The sales of each of the last 7 days, the oldest first. today is a date like 2026-12-25. */
+  function getSalesSummary(today) {
+    if (!isCalendarDate(today)) throw new Error("The date is not valid")
+    const days = Array.from({ length: 7 }, (_day, index) => {
+      const date = new Date(`${today}T00:00:00Z`)
+      date.setUTCDate(date.getUTCDate() - 6 + index)
+      return date.toISOString().slice(0, 10)
+    })
+    const rows = queryAll(
+      `SELECT ${CALENDAR_DATE} AS date, COUNT(*) AS bills, SUM(totalAmount) AS total FROM bills
+       WHERE isCancelled = 0 AND ${CALENDAR_DATE} BETWEEN ? AND ? GROUP BY 1`,
+      [days[0], today]
+    )
+    const byDate = new Map(rows.map((row) => [row.date, row]))
+    return days.map((date) => ({ date, bills: byDate.get(date)?.bills || 0, total: roundMoney(byDate.get(date)?.total || 0) }))
+  }
+
   return {
-    addBills, updateBill, cancelBill, getBill, getBills, getLatestBill, getClientProduct, getDashboardStats,
+    addBills, updateBill, cancelBill, getBill, getBills, getLatestBill, getClientProduct, getDashboardStats, getSalesSummary,
     keepBillNumber, restartBillNumbers,
   }
 }

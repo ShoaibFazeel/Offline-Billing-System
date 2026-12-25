@@ -130,4 +130,4 @@ function createQueries(db) {
   return { run, queryAll, queryOne, insertRow, updateRow }
 }
 
-module.exports = { openDatabase, createSchema, createQueries }
+module.exports = { openDatabase, addMissingColumn, createSchema, createQueries }

@@ -4,18 +4,10 @@ import { useRunOnce } from "../hooks/useRunOnce"
 import { useSession } from "../hooks/useSession"
 import dataService from "../services/DataService"
 
-// In a table row, or in the blue bar at the top of a bill
+// In a table row, or beside the title of a bill
 const LOOKS = {
-  row: {
-    cancel: "px-3 py-1.5 bg-red-50 text-red-600 hover:bg-red-100 rounded-xl text-xs font-bold transition-colors",
-    confirm: "bg-red-600 hover:bg-red-700 text-white px-2.5 py-1 rounded-xl text-xs font-bold shadow-sm transition-all",
-    keep: "bg-gray-100 hover:bg-gray-200 text-gray-700 px-2 py-1 rounded-xl text-xs font-bold transition-all",
-  },
-  header: {
-    cancel: "bg-red-600/80 hover:bg-red-600 text-white font-bold px-3 py-2 rounded-xl text-xs transition-all",
-    confirm: "bg-red-600 hover:bg-red-700 text-white font-bold px-3 py-2 rounded-xl text-xs shadow-md",
-    keep: "bg-gray-200 text-gray-800 font-bold px-2.5 py-2 rounded-xl text-xs",
-  },
+  row: { cancel: "chip-red", confirm: "chip-danger", keep: "chip" },
+  header: { cancel: "pill-light text-danger-text", confirm: "pill-danger", keep: "pill-light" },
 }
 
 /** Cancels a bill after a second click. Shows nothing when this user or this bill cannot do that. */
@@ -54,7 +46,7 @@ export default function CancelInvoiceButton({ bill, look, onCancelled }) {
     )
   }
   return (
-    <div className="flex items-center gap-1">
+    <div className="flex items-center gap-2">
       <button onClick={cancelInvoice} disabled={isBusy} className={classes.confirm}>
         {isBusy ? "Cancelling..." : "Yes, cancel invoice"}
       </button>

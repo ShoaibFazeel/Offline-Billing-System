@@ -11,6 +11,7 @@ import ViewBill from "./components/ViewBill"
 import Settings from "./components/Settings"
 import { FieldOfficerManagement, SalesmanManagement } from "./components/PeopleManagement"
 import Reports from "./components/Reports"
+import ConfirmHost from "./components/ConfirmHost"
 import ErrorBoundary from "./components/ErrorBoundary"
 import MyProfile from "./components/MyProfile"
 import ProfileCard from "./components/ProfileCard"
@@ -21,6 +22,8 @@ import { useAppUpdate } from "./hooks/useAppUpdate"
 import { useIdleLock } from "./hooks/useIdleLock"
 import { SessionProvider, useSession } from "./hooks/useSession"
 import { canOpenPage, getHomePath, hasSettingsAccess } from "./services/access"
+
+const TOAST_STYLE = { background: "rgb(var(--toast))", color: "#fff", borderRadius: 16, fontSize: 14, fontWeight: 500 }
 
 function App() {
   const appUpdate = useAppUpdate() // here, because a download can also start behind the login screen
@@ -33,8 +36,9 @@ function App() {
             <AppLayout appUpdate={appUpdate} />
           </Router>
         </LoginGate>
+        <ConfirmHost />
       </SessionProvider>
-      <Toaster position="top-right" />
+      <Toaster position="top-right" toastOptions={{ style: TOAST_STYLE }} />
     </ErrorBoundary>
   )
 }
@@ -66,24 +70,26 @@ function AppLayout({ appUpdate }) {
   const { session, can } = useSession()
 
   return (
-    <div className="flex h-screen bg-slate-100 font-sans antialiased text-slate-900 overflow-hidden">
+    <div className="room flex h-screen gap-3 p-3 lg:gap-4 lg:p-4 overflow-hidden">
       <Sidebar />
-      <main className="flex-1 overflow-y-auto bg-slate-100 p-4 sm:p-6">
-        <UpdateBanner {...appUpdate} />
-        <Routes>
-          <Route path="/" element={<Page path="/"><Dashboard /></Page>} />
-          <Route path="/inventory" element={<Page path="/inventory"><InventoryManagement /></Page>} />
-          <Route path="/clients" element={<Page path="/clients"><ClientManagement /></Page>} />
-          <Route path="/field-officers" element={<Page path="/field-officers"><FieldOfficerManagement /></Page>} />
-          <Route path="/salesmen" element={<Page path="/salesmen"><SalesmanManagement /></Page>} />
-          <Route path="/bill/new" element={<Page path="/bill/new"><BillGeneration /></Page>} />
-          <Route path="/bills/bulk" element={<Page path="/bills/bulk"><BulkBillGeneration /></Page>} />
-          <Route path="/bills" element={<Page path="/bills"><BillHistory /></Page>} />
-          <Route path="/bill/:id" element={<Page path="/bills"><ViewBill /></Page>} />
-          <Route path="/reports" element={<Page path="/reports"><Reports /></Page>} />
-          <Route path="/settings" element={hasSettingsAccess(session, can) ? <Settings /> : <Navigate to={getHomePath(can)} replace />} />
-          <Route path="/profile" element={<MyProfile />} />
-        </Routes>
+      <main className="glass flex-1 min-w-0">
+        <div className="panel-scroll h-full overflow-y-auto rounded-[inherit] p-5 lg:p-6">
+          <UpdateBanner {...appUpdate} />
+          <Routes>
+            <Route path="/" element={<Page path="/"><Dashboard /></Page>} />
+            <Route path="/inventory" element={<Page path="/inventory"><InventoryManagement /></Page>} />
+            <Route path="/clients" element={<Page path="/clients"><ClientManagement /></Page>} />
+            <Route path="/field-officers" element={<Page path="/field-officers"><FieldOfficerManagement /></Page>} />
+            <Route path="/salesmen" element={<Page path="/salesmen"><SalesmanManagement /></Page>} />
+            <Route path="/bill/new" element={<Page path="/bill/new"><BillGeneration /></Page>} />
+            <Route path="/bills/bulk" element={<Page path="/bills/bulk"><BulkBillGeneration /></Page>} />
+            <Route path="/bills" element={<Page path="/bills"><BillHistory /></Page>} />
+            <Route path="/bill/:id" element={<Page path="/bills"><ViewBill /></Page>} />
+            <Route path="/reports" element={<Page path="/reports"><Reports /></Page>} />
+            <Route path="/settings" element={hasSettingsAccess(session, can) ? <Settings /> : <Navigate to={getHomePath(can)} replace />} />
+            <Route path="/profile" element={<MyProfile />} />
+          </Routes>
+        </div>
       </main>
     </div>
   )
@@ -93,44 +99,40 @@ function Sidebar() {
   const [isOpen, setIsOpen] = useState(true)
 
   return (
-    <aside
-      className={`${isOpen ? "w-64" : "w-20"} bg-slate-900 text-slate-100 transition-all duration-300 ease-in-out flex flex-col z-30 shadow-2xl border-r border-slate-800`}
-    >
-      <div className="p-4 border-b border-slate-800 flex items-center justify-between">
-        <div className={`flex items-center gap-3 ${isOpen ? "" : "justify-center w-full"}`}>
-          <div className="w-9 h-9 rounded-xl bg-gradient-to-tr from-blue-600 to-indigo-500 flex items-center justify-center shadow-lg font-black text-white text-lg">B</div>
-          {isOpen && (
-            <div className="leading-tight">
-              <span className="font-extrabold text-base tracking-tight text-white block">Offline Billing</span>
-              <span className="text-[10px] uppercase font-bold text-blue-400 tracking-wider block">Enterprise System</span>
-            </div>
-          )}
-        </div>
-        {isOpen && (
-          <button onClick={() => setIsOpen(false)} className="p-1.5 rounded-xl hover:bg-slate-800 text-slate-400 hover:text-white transition-colors" title="Collapse sidebar">
-            <Icon name="chevron-left" className="w-5 h-5" strokeWidth="2.5" />
-          </button>
-        )}
+    <aside className={`glass z-10 flex shrink-0 flex-col transition-[width] duration-300 ease-smooth ${isOpen ? "w-60" : "w-[76px]"}`}>
+      {/* On the edge of the menu, so that it moves along with it */}
+      <button
+        onClick={() => setIsOpen(!isOpen)}
+        className="!absolute -right-3.5 top-[26px] flex h-7 w-7 items-center justify-center rounded-full bg-surface text-ink shadow-[0_4px_12px_-2px_rgb(var(--shadow)/0.45)] transition-colors hover:bg-main hover:text-on-main"
+        title={isOpen ? "Collapse sidebar" : "Expand sidebar"}
+      >
+        <Icon name="chevron-left" className={`h-4 w-4 transition-transform duration-300 ease-smooth ${isOpen ? "" : "rotate-180"}`} />
+      </button>
+
+      {/* Icons keep their place in both states. Only the width changes and the labels fade. */}
+      <div className="flex items-center gap-3 overflow-hidden px-[18px] pb-4 pt-5">
+        <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-accent to-accent-deep text-on-main">
+          <Icon name="document" />
+        </span>
+        <span className={`menu-label font-semibold ${isOpen ? "" : "opacity-0"}`}>Offline Billing</span>
       </div>
 
-      {!isOpen && (
-        <div className="p-2 flex justify-center">
-          <button onClick={() => setIsOpen(true)} className="p-2 rounded-xl hover:bg-slate-800 text-slate-400 hover:text-white transition-colors" title="Expand sidebar">
-            <Icon name="chevron-right" className="w-5 h-5" strokeWidth="2.5" />
-          </button>
-        </div>
-      )}
-
-      <nav className="mt-4 px-3 flex-1 space-y-1.5 overflow-y-auto">
-        <NavLink to="/" icon="home" label="Dashboard" showLabel={isOpen} />
-        <NavLink to="/bill/new" icon="plus" label="New Bill" showLabel={isOpen} highlight />
-        <NavLink to="/bills/bulk" icon="layers" label="Bulk Bills" showLabel={isOpen} highlight />
-        <NavLink to="/bills" icon="document" label="Bill History" showLabel={isOpen} />
-        <NavLink to="/inventory" icon="box" label="Inventory" showLabel={isOpen} />
-        <NavLink to="/clients" icon="users" label="Clients" showLabel={isOpen} />
-        <NavLink to="/field-officers" icon="check-circle" label="Field Officers" showLabel={isOpen} />
-        <NavLink to="/salesmen" icon="person-add" label="Salesmen" showLabel={isOpen} />
-        <NavLink to="/reports" icon="chart" label="Reports" showLabel={isOpen} />
+      <nav className="flex-1 divide-y divide-ink/10 overflow-y-auto overflow-x-hidden px-3 pb-3">
+        <NavGroup>
+          <NavLink to="/" icon="home" label="Dashboard" showLabel={isOpen} />
+          <NavLink to="/bill/new" icon="plus" label="New Bill" showLabel={isOpen} />
+          <NavLink to="/bills/bulk" icon="layers" label="Bulk Bills" showLabel={isOpen} />
+          <NavLink to="/bills" icon="document" label="Bill History" showLabel={isOpen} />
+        </NavGroup>
+        <NavGroup>
+          <NavLink to="/inventory" icon="box" label="Inventory" showLabel={isOpen} />
+          <NavLink to="/clients" icon="users" label="Clients" showLabel={isOpen} />
+          <NavLink to="/field-officers" icon="check-circle" label="Field Officers" showLabel={isOpen} />
+          <NavLink to="/salesmen" icon="person-add" label="Salesmen" showLabel={isOpen} />
+        </NavGroup>
+        <NavGroup>
+          <NavLink to="/reports" icon="chart" label="Reports" showLabel={isOpen} />
+        </NavGroup>
       </nav>
 
       <ProfileCard sidebarOpen={isOpen} />
@@ -138,25 +140,28 @@ function Sidebar() {
   )
 }
 
-function NavLink({ to, icon, label, showLabel, highlight }) {
-  const { pathname } = useLocation()
+/** Disappears when the user may not open any of its pages */
+const NavGroup = ({ children }) => <div className="space-y-1 py-3 first:pt-1 empty:hidden">{children}</div>
+
+function NavLink({ to, icon, label, showLabel }) {
   const { can } = useSession()
+  const { pathname } = useLocation()
   if (!canOpenPage(can, to)) return null
 
-  let lookClass = "text-slate-400 hover:bg-slate-800/80 hover:text-slate-100"
-  if (highlight) lookClass = "bg-blue-500/10 text-blue-300 hover:bg-blue-500/20 hover:text-white"
-  if (pathname === to) lookClass = "bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-md shadow-blue-950/40"
+  // An opened bill belongs to the history
+  const isCurrent = pathname === to || (to === "/bills" && pathname.startsWith("/bill/") && pathname !== "/bill/new")
 
   return (
     <Link
       to={to}
       title={label}
-      className={`flex items-center py-2.5 px-3 rounded-xl transition-all duration-150 group font-semibold text-xs ${lookClass}`}
+      aria-current={isCurrent ? "page" : undefined}
+      className={`flex h-10 items-center gap-3 overflow-hidden rounded-full px-4 text-sm font-medium transition-colors duration-200 ${
+        isCurrent ? "bg-main text-on-main" : "text-ink hover:bg-surface/60"
+      }`}
     >
-      <div className={`flex items-center justify-center ${showLabel ? "mr-3" : "mx-auto"}`}>
-        <Icon name={icon} className="h-5 w-5 transition-transform group-hover:scale-110" strokeWidth={icon === "plus" ? 2.5 : 2} />
-      </div>
-      {showLabel && <span className="tracking-wide font-bold">{label}</span>}
+      <Icon name={icon} className="h-5 w-5 shrink-0" strokeWidth="1.75" />
+      <span className={`menu-label ${showLabel ? "" : "opacity-0"}`}>{label}</span>
     </Link>
   )
 }

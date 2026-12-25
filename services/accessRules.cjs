@@ -20,7 +20,9 @@ const ACCESS_RULES = {
   "lock-session": "signedIn",
   "unlock-session": "public",
   "get-app-config": "public",
+  "get-company-name": "public", // shown on the login page
   "update-own-account": "signedIn",
+  "set-own-theme": "user",
 
   "get-roles": "admin",
   "save-role": "admin",
@@ -33,6 +35,7 @@ const ACCESS_RULES = {
 
   "get-dashboard-stats": [["dashboard", "read"]],
   "get-low-stock-products": [["dashboard", "read"]],
+  "get-sales-summary": [["salesSummary", "read"]],
 
   "get-products": forBillsOr("inventory"),
   "add-product": write("inventory"),

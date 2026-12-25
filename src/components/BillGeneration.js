@@ -13,12 +13,10 @@ import dataService from "../services/DataService"
 import { formatMoney } from "../services/money"
 import BillItemModal from "./BillItemModal"
 import BillItemsTable from "./BillItemsTable"
-import { BillItemsCard, FieldCard, FilerBadge, HeaderFigure, HeaderFigures, PersonField } from "./BillParts"
+import { BillItemsCard, ChosenCard, FieldCard, FilerBadge, HeaderFigure, HeaderFigures, PersonField } from "./BillParts"
 import Icon from "./Icon"
-import { PageHeader, PageLayout } from "./PageParts"
+import { EmptyState, PageHeader, PageLayout } from "./PageParts"
 import { ClientPicker } from "./SearchPicker"
-
-const inputClass = "w-full pl-3 pr-4 py-2.5 bg-slate-50 border border-gray-300 rounded-xl focus:ring-2 text-sm transition-all"
 
 /** Someone chosen from people. Until the user chooses, the one with defaultId. */
 function usePersonChoice(people, defaultId) {
@@ -134,56 +132,49 @@ export default function BillGeneration() {
 
   return (
     <PageLayout>
-      <PageHeader icon="document" title="Generate New Bill" subtitle="Fill in bill details and add items via interactive modal">
+      <PageHeader title="Generate New Bill" subtitle="Choose the client, then add the products">
         <HeaderFigures>
-          <HeaderFigure label="Bill Subtotal">
-            <span className="text-xl font-bold tracking-tight text-white">{formatMoney(billTotal)}</span>
-          </HeaderFigure>
+          <HeaderFigure label="Bill Subtotal">{formatMoney(billTotal)}</HeaderFigure>
         </HeaderFigures>
       </PageHeader>
 
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mb-6">
-        <FieldCard icon="person" label="Select Client" isRequired note={client && "Selected"}>
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-4">
+        <FieldCard label="Select Client *">
           <ClientPicker
             clients={clients}
             onSelect={selectClient}
             inputRef={clientSearchRef}
-            inputClassName={`${inputClass} focus:ring-blue-500 focus:border-blue-500`}
           />
           <SelectedClient client={client} />
         </FieldCard>
 
-        <FieldCard icon="calendar" label="Bill Date" htmlFor="billDate" isRequired>
+        <FieldCard label="Bill Date *" htmlFor="billDate">
           <input
             type="date"
             id="billDate"
             value={billDate}
             onChange={(event) => setBillDate(event.target.value)}
-            className={`${inputClass} focus:ring-blue-500 focus:border-blue-500`}
+            className="field"
           />
         </FieldCard>
 
-        <FieldCard icon="briefcase" iconColor="text-indigo-600" label="Field Officer" isRequired>
+        <FieldCard label="Field Officer *">
           <PersonField
             people={fieldOfficers}
             selected={fieldOfficer.selected}
             onSelect={fieldOfficer.select}
             onSearch={fieldOfficer.markTouched}
             placeholder="Search field officer by name or phone..."
-            inputClassName={`${inputClass} focus:ring-indigo-500 focus:border-indigo-500`}
-            color="indigo"
           />
         </FieldCard>
 
-        <FieldCard icon="team" iconColor="text-emerald-600" label="Salesman" isRequired>
+        <FieldCard label="Salesman *">
           <PersonField
             people={salesmen}
             selected={salesman.selected}
             onSelect={salesman.select}
             onSearch={salesman.markTouched}
             placeholder="Search salesman by name or phone..."
-            inputClassName={`${inputClass} focus:ring-emerald-500 focus:border-emerald-500`}
-            color="emerald"
           />
         </FieldCard>
       </div>
@@ -202,22 +193,17 @@ export default function BillGeneration() {
         )}
       </BillItemsCard>
 
-      <div className="bg-white rounded-2xl shadow-md border border-slate-200/80 p-6 flex flex-col sm:flex-row justify-between items-center gap-4">
+      <section className="glass-card flex flex-wrap items-center justify-between gap-4">
         <div>
-          <span className="text-xs font-semibold text-gray-500 uppercase tracking-wider">Grand Total</span>
-          <div className="text-2xl sm:text-3xl font-black text-gray-900 tracking-tight mt-0.5">{formatMoney(billTotal)}</div>
+          <div className="text-sm text-ink-soft">Grand Total</div>
+          <div className="text-3xl font-semibold tracking-tight tabular-nums">{formatMoney(billTotal)}</div>
         </div>
-        <button
-          onClick={saveBill}
-          disabled={isSaving}
-          title="Save and print bill (Ctrl+S)"
-          className="disabled:opacity-60 disabled:cursor-not-allowed w-full sm:w-auto inline-flex items-center justify-center gap-2 bg-gradient-to-r from-emerald-600 to-green-700 hover:from-emerald-700 hover:to-green-800 text-white font-bold text-base px-8 py-3.5 rounded-xl shadow-lg hover:shadow-xl transition-all transform hover:-translate-y-0.5 active:translate-y-0"
-        >
-          <Icon name="check" className="w-5 h-5" strokeWidth="2.5" />
+        <button onClick={saveBill} disabled={isSaving} title="Save and print bill (Ctrl+S)" className="pill-dark px-7 py-3.5 text-base">
+          <Icon name="check" className="w-5 h-5" />
           {isSaving ? "Saving..." : "Save & Print Bill"}
-          <kbd className="rounded bg-white/15 px-1.5 py-0.5 text-[10px]">Ctrl+S</kbd>
+          <kbd className="key">Ctrl+S</kbd>
         </button>
-      </div>
+      </section>
 
       {editor.isOpen && <BillItemModal editor={editor} clientName={client?.clientName} />}
     </PageLayout>
@@ -225,46 +211,21 @@ export default function BillGeneration() {
 }
 
 function SelectedClient({ client }) {
-  if (!client) {
-    return (
-      <p className="text-xs text-gray-400 mt-2 flex items-center gap-1">
-        <Icon name="warning" className="w-3.5 h-3.5 text-amber-500" />
-        Please select a client to view prices & add products.
-      </p>
-    )
-  }
+  if (!client) return <p className="mt-2 text-sm text-ink-soft">Please select a client to view prices and add products.</p>
   return (
-    <div className="mt-3 p-3.5 bg-gradient-to-br from-blue-50/60 to-slate-50 border border-blue-100 rounded-xl">
-      <div className="font-bold text-gray-900 text-base">{client.clientName}</div>
-      <div className="text-xs text-gray-600 mt-1 flex flex-wrap gap-x-4 gap-y-1">
-        <span><strong>Phone:</strong> {client.clientNumber}</span>
-        <span><strong>Address:</strong> {client.clientAddress}</span>
-      </div>
-      <div className="mt-2">
-        <FilerBadge client={client} className="text-xs px-2.5" />
-      </div>
-    </div>
+    <ChosenCard name={client.clientName} details={[client.clientNumber, client.clientAddress]}>
+      <FilerBadge client={client} />
+    </ChosenCard>
   )
 }
 
 function NoItems({ onAdd }) {
   return (
-    <div className="py-12 px-4 text-center bg-slate-50/70 border-2 border-dashed border-gray-200 rounded-2xl">
-      <div className="w-16 h-16 bg-blue-50 text-blue-600 rounded-full flex items-center justify-center mx-auto mb-3">
-        <Icon name="bag" className="w-8 h-8" strokeWidth="1.5" />
-      </div>
-      <h3 className="text-base font-bold text-gray-800">No products added to this bill yet</h3>
-      <p className="text-xs text-gray-500 mt-1 max-w-sm mx-auto">
-        Click the button below to launch the modal and start adding products to your bill.
-      </p>
-      <button
-        type="button"
-        onClick={onAdd}
-        className="mt-4 inline-flex items-center gap-2 bg-blue-600 hover:bg-blue-700 text-white font-semibold text-sm px-4 py-2.5 rounded-xl shadow-md transition-all"
-      >
+    <EmptyState title="No products added to this bill yet" text="Search your products and add them with their quantity and rate.">
+      <button type="button" onClick={onAdd} className="pill-dark">
         <Icon name="plus" className="w-4 h-4" />
         Add Product Now
       </button>
-    </div>
+    </EmptyState>
   )
 }

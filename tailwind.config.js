@@ -1,47 +1,29 @@
+const color = (name) => `rgb(var(--${name}) / <alpha-value>)`
+
 module.exports = {
-  darkMode: ["class"],
-  content: ["./src/**/*.{js,jsx,ts,tsx}", "./public/index.html", "*.{js,ts,jsx,tsx,mdx}"],
+  content: ["./src/**/*.js"],
   theme: {
     extend: {
-      colors: {
-        border: "hsl(var(--border))",
-        input: "hsl(var(--input))",
-        ring: "hsl(var(--ring))",
-        background: "hsl(var(--background))",
-        foreground: "hsl(var(--foreground))",
-        primary: {
-          DEFAULT: "hsl(var(--primary))",
-          foreground: "hsl(var(--primary-foreground))",
-        },
-        secondary: {
-          DEFAULT: "hsl(var(--secondary))",
-          foreground: "hsl(var(--secondary-foreground))",
-        },
-        destructive: {
-          DEFAULT: "hsl(var(--destructive))",
-          foreground: "hsl(var(--destructive-foreground))",
-        },
-        muted: {
-          DEFAULT: "hsl(var(--muted))",
-          foreground: "hsl(var(--muted-foreground))",
-        },
-        accent: {
-          DEFAULT: "hsl(var(--accent))",
-          foreground: "hsl(var(--accent-foreground))",
-        },
-        popover: {
-          DEFAULT: "hsl(var(--popover))",
-          foreground: "hsl(var(--popover-foreground))",
-        },
-        card: {
-          DEFAULT: "hsl(var(--card))",
-          foreground: "hsl(var(--card-foreground))",
-        },
+      fontFamily: {
+        sans: ["Figtree", "Segoe UI", "sans-serif"],
       },
-      borderRadius: {
-        lg: "var(--radius)",
-        md: "calc(var(--radius) - 2px)",
-        sm: "calc(var(--radius) - 4px)",
+      transitionTimingFunction: {
+        smooth: "cubic-bezier(0.3, 0, 0.1, 1)",
+      },
+      // The values are in src/index.css, once for the light and once for the dark theme
+      colors: {
+        ink: { DEFAULT: color("ink"), soft: color("ink-soft") },
+        main: { DEFAULT: color("main"), hover: color("main-hover") }, // the main button and the current page
+        "on-main": color("on-main"), // text on main and on accent
+        surface: color("surface"), // boxes, fields and light buttons on the glass
+        rim: color("rim"),
+        line: color("line"),
+        sand: color("sand"),
+        paper: color("paper"), // windows and lists, which have to cover what is behind them
+        accent: { DEFAULT: color("accent"), deep: color("accent-deep"), text: color("accent-text") },
+        brand: { DEFAULT: color("brand"), deep: color("brand-deep") },
+        danger: { text: color("danger-text"), soft: color("danger-soft"), line: color("danger-line") },
+        warn: { text: color("warn-text"), soft: color("warn-soft") },
       },
     },
   },

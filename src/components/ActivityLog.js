@@ -7,14 +7,14 @@ const PAGE_SIZE = 50
 
 export function ActivityList({ entries }) {
   return (
-    <ul className="divide-y divide-gray-100">
+    <ul className="divide-y divide-ink/10">
       {entries.map((entry) => (
         <li key={entry._id} className="py-2.5 flex flex-wrap gap-x-4 gap-y-1 text-sm">
-          <span className="w-44 shrink-0 text-gray-500">
+          <span className="w-44 shrink-0 tabular-nums text-ink-soft">
             {configService.formatDate(entry.at)} {configService.formatTime(entry.at)}
           </span>
-          <span className="w-32 shrink-0 font-bold text-gray-900 break-words">{entry.username}</span>
-          <span className="flex-1 min-w-[12rem] text-gray-700 break-words">{entry.description}</span>
+          <span className="w-32 shrink-0 font-semibold break-words">{entry.username}</span>
+          <span className="flex-1 min-w-[12rem] break-words">{entry.description}</span>
         </li>
       ))}
     </ul>
@@ -50,10 +50,10 @@ export default function ActivityLog() {
         title="Activity"
         subtitle="Logins and changes to bills, products, users and data, with the newest first"
       />
-      {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
+      {error && <p role="alert" className="text-sm text-danger-text">{error}</p>}
       <ActivityList entries={entries} />
       {hasMore && (
-        <button type="button" onClick={loadMore} className="mt-4 bg-slate-100 hover:bg-slate-200 text-gray-800 font-bold py-2 px-4 rounded-xl text-xs">
+        <button type="button" onClick={loadMore} className="pill-light mt-4">
           Show More
         </button>
       )}

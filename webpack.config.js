@@ -23,6 +23,11 @@ module.exports = {
         test: /\.css$/,
         use: ["style-loader", "css-loader", "postcss-loader"],
       },
+      {
+        // Inside index.js, so that nothing has to be loaded from a file or the internet
+        test: /\.(woff2|svg)$/,
+        type: "asset/inline",
+      },
     ],
   },
   resolve: {

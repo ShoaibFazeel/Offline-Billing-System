@@ -1,4 +1,5 @@
 const { randomBytes, randomUUID, scryptSync, timingSafeEqual } = require("crypto")
+const { addMissingColumn } = require("./Database.cjs")
 const { FULL_ACCESS, hasLevel, normalizePermissions } = require("./permissions.cjs")
 
 const TECH_ADMIN = "tech-admin"
@@ -10,6 +11,7 @@ const BUILT_IN_ROLES = [
 // Only for the first login: the app then asks for a new password
 const DEFAULT_TECH_ADMIN = { username: "Shoaib", password: "techadmin" }
 const DEFAULT_ADMIN = { username: "admin", password: "admin" }
+const THEMES = ["light", "dark"]
 const MIN_PASSWORD_LENGTH = 6
 // After this many wrong passwords in a row, each further one makes the wait twice as long
 const FREE_ATTEMPTS = 5
@@ -47,6 +49,7 @@ function createAccountsSchema(db) {
       mustChangePassword INTEGER DEFAULT 1
     );
   `)
+  addMissingColumn(db, "users", "theme", "TEXT DEFAULT 'light'")
   return isNew
 }
 
@@ -112,6 +115,7 @@ function createAccounts(db, { now = Date.now } = {}) {
       isTechAdmin: role._id === TECH_ADMIN,
       mustChangePassword: user.mustChangePassword === 1,
       isLocked,
+      theme: user.theme,
       permissions: rolePermissions(role),
     }
   }
@@ -155,6 +159,7 @@ function createAccounts(db, { now = Date.now } = {}) {
     checkPassword(password, user?.passwordHash || UNUSED_PASSWORD_HASH, "Wrong username or password")
     if (!user.isActive) throw new Error("This account is turned off. Please ask your admin.")
     currentUserId = user._id
+    rememberTheme(user.theme)
     return getSession()
   }
 
@@ -244,6 +249,21 @@ function createAccounts(db, { now = Date.now } = {}) {
     return getSession()
   }
 
+  /** The login page keeps the colors of whoever used the app last */
+  const rememberTheme = (theme) => run("INSERT OR REPLACE INTO settings(type,data) VALUES('last-theme',?)", theme)
+
+  function getLastTheme() {
+    const theme = queryOne("SELECT data FROM settings WHERE type = 'last-theme'")?.data
+    return THEMES.includes(theme) ? theme : "light"
+  }
+
+  function setOwnTheme(theme) {
+    if (!THEMES.includes(theme)) throw new Error("Please choose the light or the dark theme")
+    run("UPDATE users SET theme = ? WHERE _id = ?", theme, currentUserId)
+    rememberTheme(theme)
+    return getSession()
+  }
+
   // ── Roles and users ────────────────────────────────────────────
 
   function getRoles() {
@@ -311,7 +331,7 @@ function createAccounts(db, { now = Date.now } = {}) {
   const getRoleLabel = (roleId) => queryOne("SELECT name FROM roles WHERE _id = ?", roleId)?.name || "unknown role"
 
   return {
-    getSession, login, logout, lock, unlock, can, authorize, updateOwnAccount,
+    getSession, login, logout, lock, unlock, can, authorize, updateOwnAccount, getLastTheme, setOwnTheme,
     getRoles, saveRole, deleteRole, addUser, updateUser, resetUserPassword, deleteUser,
     getUserLabel, getRoleLabel,
   }

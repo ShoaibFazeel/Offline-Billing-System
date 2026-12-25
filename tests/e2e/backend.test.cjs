@@ -85,6 +85,11 @@ test("a bill from start to end: price history, stock, dashboard, history and can
   assert.equal(await stock(), 18)
   const stats = await call("getDashboardStats")
   assert.ok(JSON.stringify(stats).includes("recentBills"))
+  const week = await call("getSalesSummary", "2026-12-26")
+  assert.deepEqual([week.length, week[0].date, week[6].date], [7, "2026-12-20", "2026-12-26"])
+  const sold = (await call("getBills")).filter(({ isCancelled }) => !isCancelled)
+  assert.deepEqual(week.find(({ date }) => date === "2026-12-24"), { date: "2026-12-24", bills: sold.length, total: sold.reduce((sum, { totalAmount }) => sum + totalAmount, 0) })
+  await assert.rejects(call("getSalesSummary", "today"), /date is not valid/)
 
   const history = (await call("getBillActivity", saved._id)).map(({ description }) => description)
   assert.deepEqual(history.map((text) => text.split(" ")[0]), ["Created", "Edited", "Cancelled"])
@@ -107,6 +112,7 @@ test("purchase prices stay hidden from users who may not see profit", async () =
 test("company, application and bill design settings", async () => {
   const company = await call("getCompanyInfo")
   assert.equal(company.companyName, "Test Company")
+  assert.equal(await call("getCompanyName"), "Test Company")
   await call("updateCompanyInfo", { ...company, managerName: "Manager" })
   assert.equal((await call("getCompanyInfo")).managerName, "Manager")
 

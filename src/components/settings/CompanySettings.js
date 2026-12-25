@@ -2,7 +2,7 @@ import { useEffect, useState } from "react"
 import toast from "react-hot-toast"
 import { useSession } from "../../hooks/useSession"
 import dataService from "../../services/DataService"
-import { primaryButtonClass, TextAreaField, TextField } from "../FormFields"
+import { TextAreaField, TextField } from "../FormFields"
 import { SectionTitle } from "../PageParts"
 
 const EMPTY = { companyName: "", companyAddress: "", ownerName: "", ownerPhone: "", managerName: "", managerPhone: "" }
@@ -57,7 +57,7 @@ export default function CompanySettings() {
               <TextField key={name} label={label} {...getFieldProps(name)} />
             ))}
           </div>
-          {canEdit && <button type="submit" className={primaryButtonClass}>Save Company Information</button>}
+          {canEdit && <button type="submit" className="pill-dark">Save Company Information</button>}
         </fieldset>
       </form>
     </div>

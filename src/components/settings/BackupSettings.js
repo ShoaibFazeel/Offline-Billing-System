@@ -2,6 +2,7 @@ import toast from "react-hot-toast"
 import { useSession } from "../../hooks/useSession"
 import { downloadFile } from "../../printing/pdf"
 import { getApiErrorMessage } from "../../services/apiError"
+import { askToConfirm } from "../../services/confirm"
 import dataService from "../../services/DataService"
 import { SectionTitle } from "../PageParts"
 import ActionCard from "./ActionCard"
@@ -32,7 +33,12 @@ const importRecords = ({ method, name, getQuestion }) =>
   chooseFile(async (file) => {
     try {
       const data = JSON.parse(await file.text())
-      if (!window.confirm(`${getQuestion(file.name, data)} A backup of the current data is saved first.`)) return
+      const question = {
+        title: `Import ${name.toLowerCase()}?`,
+        message: `${getQuestion(file.name, data)} A backup of the current data is saved first.`,
+        confirmLabel: "Replace and import",
+      }
+      if (!(await askToConfirm(question))) return
       await window.api[method](data)
       toast.success(`${name} imported successfully`)
     } catch (error) {
@@ -87,22 +93,19 @@ export default function BackupSettings() {
   return (
     <div>
       <SectionTitle title="Backup & Restore" subtitle="Export data to JSON files or import from previously exported backups" />
-      <div className="space-y-6">
+      <div className="space-y-4">
         <ActionCard
-          color="blue"
           title="Export Data"
           text="Download your data as JSON files that can be imported later."
           actions={exportActions}
         />
         <ActionCard
-          color="slate"
           title="Automatic Backups"
           text="Saved each time before data is imported or cleared. The newest 20 are kept on this computer. Load one with Import All Data."
           actions={[{ label: "Open Backup Folder", onClick: openBackupFolder }]}
         />
         {can("backup", "write") && (
           <ActionCard
-            color="emerald"
             title="Import Data"
             text="Import from previously exported JSON files. This will replace your current data."
             actions={importActions}

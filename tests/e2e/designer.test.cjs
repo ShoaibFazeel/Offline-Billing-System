@@ -110,12 +110,11 @@ test("a thermal design warns when something is outside the page, and unsaved wor
   await eventually(async () => assert.equal(await page.getByText("Something is outside the page").count(), 0))
 
   const editor = page.getByRole("dialog", { name: "Design editor" })
-  app.state.acceptDialogs = false
   await app.button("← Back").click()
-  await page.waitForTimeout(200)
+  assert.equal(await app.answer(false), "Close without saving?")
   assert.equal(await editor.count(), 1)
-  app.state.acceptDialogs = true
   await app.button("← Back").click()
+  await app.answer(true)
   await eventually(async () => assert.equal(await editor.count(), 0))
 })
 

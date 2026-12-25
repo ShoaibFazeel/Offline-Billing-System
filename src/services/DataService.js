@@ -40,6 +40,11 @@ class DataService {
     return this.fetchWithCache("dashboardStats", () => window.api.getDashboardStats())
   }
 
+  /** Kept under "bills", because it changes with every bill */
+  getSalesSummary(today) {
+    return this.fetchWithCache(`bills sales ${today}`, () => window.api.getSalesSummary(today))
+  }
+
   getCompanyInfo() {
     return this.fetchWithCache("companyInfo", () => window.api.getCompanyInfo())
   }

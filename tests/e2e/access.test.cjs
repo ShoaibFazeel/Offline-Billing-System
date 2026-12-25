@@ -9,6 +9,7 @@ const { ROOT, ADMIN, TECH_ADMIN, openApp, keepScreenshot } = require("./app.cjs"
 
 const OPENS = {
   dashboard: { read: { menu: ["Dashboard"] } },
+  salesSummary: { read: { menu: ["Dashboard"] } },
   bills: { read: { menu: ["Bill History"] }, write: { menu: ["New Bill", "Bulk Bills", "Bill History"] } },
   cancelInvoices: { write: { menu: ["Bill History"] } },
   reports: { read: { menu: ["Reports"] } },

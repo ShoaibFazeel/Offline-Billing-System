@@ -1,24 +1,18 @@
 import { useState } from "react"
 import Icon from "../Icon"
 import SearchBar from "../SearchBar"
-import { getReportType, REPORT_COLORS, REPORT_TYPES } from "./reportTypes"
-
-const inputClass =
-  "w-full pl-10 pr-4 h-11 bg-slate-50 border border-gray-300 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-blue-500 text-sm font-medium transition-all text-gray-800 placeholder-gray-400 shadow-sm"
-const labelClass = "text-gray-700 text-xs font-bold uppercase tracking-wider"
+import { REPORT_TYPES } from "./reportTypes"
 
 const toOptions = (values) => values.map((value) => ({ _id: value, name: value }))
 
 /** tag is shown while the filter is in use */
-function Filter({ label, isRequired, tag, color = "blue", children }) {
+function Filter({ label, isRequired, tag, children }) {
   return (
     <div>
-      <label className={`${labelClass} mb-1.5 flex items-center gap-1.5`}>
-        <span>
-          {label}
-          {isRequired && <span className={REPORT_COLORS[color].text}> *</span>}
-        </span>
-        {tag && <span className={`text-[10px] px-1.5 rounded font-semibold ${REPORT_COLORS[color].tag}`}>{tag}</span>}
+      <label className="field-label flex items-center gap-2">
+        {label}
+        {isRequired && " *"}
+        {tag && <span className="badge-teal -my-0.5">{tag}</span>}
       </label>
       {children}
     </div>
@@ -28,8 +22,8 @@ function Filter({ label, isRequired, tag, color = "blue", children }) {
 function InputWithIcon({ icon, children, ...inputProps }) {
   return (
     <div className="relative">
-      <Icon name={icon} className="w-4 h-4 text-gray-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-      <input className={inputClass} {...inputProps} />
+      <Icon name={icon} className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-soft" />
+      <input className="field pl-10" {...inputProps} />
       {children}
     </div>
   )
@@ -59,20 +53,20 @@ function RecordSearch({ records, selectedId, onChange, displayProperty = "name",
 }
 
 /** What was chosen, below its search box */
-function ChosenNote({ color, onClear, children }) {
+function ChosenNote({ onClear, children }) {
   return (
-    <div className={`mt-1.5 px-3 py-1.5 border rounded-xl flex items-center justify-between text-xs ${REPORT_COLORS[color].note}`}>
-      <span className="font-semibold truncate">{children}</span>
-      <button type="button" onClick={onClear} title="Clear selection" className="font-bold ml-2 text-xs opacity-80 hover:opacity-100">
-        ✕
+    <div className="mt-1.5 flex items-center justify-between gap-2 rounded-xl bg-surface/60 py-1 pl-3.5 pr-1.5 text-sm text-ink-soft">
+      <span className="truncate">{children}</span>
+      <button type="button" onClick={onClear} title="Clear selection" className="icon-button p-1">
+        <Icon name="close" className="w-3.5 h-3.5" />
       </button>
     </div>
   )
 }
 
-function CompanyFilter({ label, placeholder, tag, color, isRequired, companies, value, onChange }) {
+function CompanyFilter({ label, placeholder, tag, isRequired, companies, value, onChange }) {
   return (
-    <Filter label={label} isRequired={isRequired} tag={value && tag} color={color}>
+    <Filter label={label} isRequired={isRequired} tag={value && tag}>
       <SearchBar placeholder={placeholder} items={toOptions(companies)} icon="building" value={value} onChange={onChange} />
     </Filter>
   )
@@ -81,7 +75,7 @@ function CompanyFilter({ label, placeholder, tag, color, isRequired, companies, 
 function ProductFilter({ products, productId, onChange }) {
   const product = products.find((candidate) => candidate._id === productId)
   return (
-    <Filter label="📦 Select Product" isRequired tag={product && "Selected"} color="emerald">
+    <Filter label="Select Product" isRequired tag={product && "Selected"}>
       <RecordSearch
         records={products}
         selectedId={productId}
@@ -90,11 +84,10 @@ function ProductFilter({ products, productId, onChange }) {
         searchFields={["productName", "companyName", "containerSize"]}
         placeholder="Select or search product..."
         icon="box"
-        color="emerald"
       />
       {product && (
-        <ChosenNote color="emerald" onClear={() => onChange("")}>
-          🏢 {product.companyName} • 📦 {product.containerSize}
+        <ChosenNote onClear={() => onChange("")}>
+          {[product.companyName, product.containerSize].filter(Boolean).join(", ")}
         </ChosenNote>
       )}
     </Filter>
@@ -103,27 +96,28 @@ function ProductFilter({ products, productId, onChange }) {
 
 /** A name that is typed without choosing a product reports on that item from every company */
 function ItemFilter({ products, itemName, companyName, onChange }) {
-  const isChosen = (product) =>
-    product.productName.toLowerCase() === itemName.trim().toLowerCase() && product.companyName.toLowerCase() === companyName.toLowerCase()
+  const chosen = products.find(
+    (product) =>
+      product.productName.toLowerCase() === itemName.trim().toLowerCase() && product.companyName.toLowerCase() === companyName.toLowerCase(),
+  )
   const selectProduct = (product) =>
     onChange({ selectedItemName: product?.productName || "", selectedCompanyForItem: product?.companyName || "" })
 
   return (
-    <Filter label="📦 Select Item" isRequired tag={itemName && "Selected"} color="purple">
+    <Filter label="Select Item" isRequired tag={itemName && "Selected"}>
       <SearchBar
         placeholder="Select or search item, company, or quantity..."
         items={products}
         displayProperty="productName"
         searchFields={["productName", "companyName", "containerSize"]}
         icon="box"
-        color="purple"
         value={itemName}
         onChange={(selectedItemName) => onChange({ selectedItemName })}
         onSelect={selectProduct}
       />
       {itemName && (
-        <ChosenNote color="purple" onClear={() => selectProduct(null)}>
-          🏢 {companyName || "No company"} • Qty: {products.find(isChosen)?.quantity ?? "Unlimited"}
+        <ChosenNote onClear={() => selectProduct(null)}>
+          {companyName || "No company"}, Qty: {chosen?.hasInfiniteQuantity === false ? chosen.quantity : "Unlimited"}
         </ChosenNote>
       )}
     </Filter>
@@ -153,10 +147,9 @@ function SubjectFilter({ filters, options, onChange }) {
     case "company":
       return (
         <CompanyFilter
-          label="🏢 Item Company"
+          label="Item Company"
           placeholder="Select or search item company..."
           tag="Selected"
-          color="indigo"
           isRequired
           companies={options.companies}
           value={filters.companyReportFilter}
@@ -166,7 +159,7 @@ function SubjectFilter({ filters, options, onChange }) {
     default:
       return (
         <CompanyFilter
-          label="🏢 Company Filter"
+          label="Company Filter"
           placeholder="Select or search company..."
           tag="Active"
           companies={options.companies}
@@ -179,23 +172,18 @@ function SubjectFilter({ filters, options, onChange }) {
 
 export function ReportTypeTabs({ selected, onSelect }) {
   return (
-    <div className="mb-5">
-      <h2 className={`${labelClass} mb-2`}>Report Type</h2>
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2 p-1.5 bg-slate-100 border border-slate-200 rounded-2xl shadow-inner">
-        {REPORT_TYPES.map(({ type, label, icon, color }) => (
-          <button
-            key={type}
-            onClick={() => onSelect(type)}
-            aria-pressed={type === selected}
-            className={`flex items-center justify-center gap-2 px-4 py-3 rounded-xl text-sm font-bold transition-all ${
-              type === selected ? REPORT_COLORS[color].tab : "text-slate-600 hover:text-slate-900 hover:bg-white/80"
-            }`}
-          >
-            <Icon name={icon} className="w-4 h-4" />
-            {label}
-          </button>
-        ))}
-      </div>
+    <div className="mb-4 grid grid-cols-2 gap-1 rounded-[24px] bg-surface/50 p-1 xl:grid-cols-4">
+      {REPORT_TYPES.map(({ type, label, icon }) => (
+        <button
+          key={type}
+          onClick={() => onSelect(type)}
+          aria-pressed={type === selected}
+          className={`pill ${type === selected ? "bg-main text-on-main" : "hover:bg-surface/80"}`}
+        >
+          <Icon name={icon} className="w-4 h-4" strokeWidth="1.75" />
+          {label}
+        </button>
+      ))}
     </div>
   )
 }
@@ -208,23 +196,13 @@ const GROUPS = [
 
 function GroupButtons({ groupBy, onChange }) {
   return (
-    <div className="mb-4">
-      <h2 className={`${labelClass} mb-2`}>Group By</h2>
-      <div className="flex flex-wrap gap-2">
-        {GROUPS.map(([value, label]) => (
-          <button
-            key={value}
-            onClick={() => onChange(value)}
-            className={`px-4 py-1.5 rounded-full text-xs font-bold transition-colors border ${
-              value === groupBy
-                ? "bg-blue-100 border-blue-200 text-blue-800 shadow-sm"
-                : "bg-white border-gray-200 text-gray-600 hover:bg-gray-50"
-            }`}
-          >
-            {label}
-          </button>
-        ))}
-      </div>
+    <div className="flex flex-wrap items-center gap-2">
+      <h3 className="mr-1 text-sm font-semibold">Group By</h3>
+      {GROUPS.map(([value, label]) => (
+        <button key={value} onClick={() => onChange(value)} aria-pressed={value === groupBy} className={value === groupBy ? "chip-dark" : "chip"}>
+          {label}
+        </button>
+      ))}
     </div>
   )
 }
@@ -232,23 +210,21 @@ function GroupButtons({ groupBy, onChange }) {
 /** options are those of useReportOptions. onChange gets the filters that change. */
 export default function ReportFilters({ filters, options, onChange }) {
   const { reportType, dateFilter, showAdvancedFilters } = filters
-  const { color } = getReportType(reportType)
 
   return (
     <>
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-4">
         <SubjectFilter filters={filters} options={options} onChange={onChange} />
-        <Filter label="📍 Address Filter" tag={filters.addressFilter && "Active"} color={color}>
+        <Filter label="Address Filter" tag={filters.addressFilter && "Active"}>
           <SearchBar
             placeholder="Select or search address..."
             items={toOptions(options.addresses)}
             icon="location"
-            color={color}
             value={filters.addressFilter}
             onChange={(addressFilter) => onChange({ addressFilter })}
           />
         </Filter>
-        <Filter label="🔍 Search Invoice Number">
+        <Filter label="Search Invoice Number">
           <InputWithIcon
             icon="search"
             type="text"
@@ -261,7 +237,7 @@ export default function ReportFilters({ filters, options, onChange }) {
               <button
                 type="button"
                 onClick={() => onChange({ searchTerm: "" })}
-                className="absolute right-3 top-1/2 -translate-y-1/2 p-1 text-gray-400 hover:text-gray-600 hover:bg-slate-200/80 rounded-full transition-colors"
+                className="icon-button absolute right-3 top-1/2 -translate-y-1/2 p-1"
                 title="Clear search"
               >
                 <Icon name="close" className="w-3.5 h-3.5" />
@@ -269,7 +245,7 @@ export default function ReportFilters({ filters, options, onChange }) {
             )}
           </InputWithIcon>
         </Filter>
-        <Filter label="👤 Client Filter" tag={filters.clientFilter && "Selected"}>
+        <Filter label="Client Filter" tag={filters.clientFilter && "Selected"}>
           <RecordSearch
             records={options.clients}
             selectedId={filters.clientFilter}
@@ -280,7 +256,7 @@ export default function ReportFilters({ filters, options, onChange }) {
             icon="person"
           />
         </Filter>
-        {[["from", "📅 From Date"], ["to", "📅 To Date"]].map(([name, label]) => (
+        {[["from", "From Date"], ["to", "To Date"]].map(([name, label]) => (
           <Filter key={name} label={label}>
             <InputWithIcon
               icon="calendar"
@@ -295,15 +271,15 @@ export default function ReportFilters({ filters, options, onChange }) {
 
       <button
         onClick={() => onChange({ showAdvancedFilters: !showAdvancedFilters })}
-        className="text-blue-600 hover:text-blue-800 font-bold text-xs uppercase tracking-wider flex items-center transition-colors mb-4"
+        className="text-link mb-4 flex items-center gap-1"
       >
         {showAdvancedFilters ? "Hide Advanced Filters" : "Show Advanced Filters"}
-        <Icon name="chevron-down" className={`w-4 h-4 ml-1 transition-transform ${showAdvancedFilters ? "rotate-180" : ""}`} />
+        <Icon name="chevron-down" className={`w-4 h-4 transition-transform ${showAdvancedFilters ? "rotate-180" : ""}`} />
       </button>
 
       {showAdvancedFilters && (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-4 p-4 bg-slate-50 rounded-2xl border border-slate-200">
-          <Filter label="👤 Salesman Filter" tag={filters.salesmanFilter && "Active"}>
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-4 rounded-2xl bg-surface/50 p-4">
+          <Filter label="Salesman Filter" tag={filters.salesmanFilter && "Active"}>
             <RecordSearch
               records={options.salesmen}
               selectedId={filters.salesmanFilter}
@@ -313,7 +289,7 @@ export default function ReportFilters({ filters, options, onChange }) {
               icon="person"
             />
           </Filter>
-          <Filter label="🛡️ Field Officer Filter" tag={filters.fieldOfficerFilter && "Active"}>
+          <Filter label="Field Officer Filter" tag={filters.fieldOfficerFilter && "Active"}>
             <RecordSearch
               records={options.fieldOfficers}
               selectedId={filters.fieldOfficerFilter}

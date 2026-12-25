@@ -1,0 +1,93 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-25T00:00:00Z",
+  "title": "Design System: Offline Billing",
+  "extensions": {
+    "shadows": [
+      {
+        "name": "panel",
+        "value": "0 24px 60px -20px rgba(42,33,25,0.45)",
+        "purpose": "The glass panels"
+      },
+      {
+        "name": "window",
+        "value": "0 30px 80px -20px rgba(20,15,10,0.6)",
+        "purpose": "Windows over the page"
+      },
+      {
+        "name": "dropdown",
+        "value": "0 18px 40px -12px rgba(42,33,25,0.45)",
+        "purpose": "Dropdown lists"
+      }
+    ],
+    "motion": [
+      {
+        "name": "hover",
+        "value": "150ms",
+        "purpose": "Color changes of buttons, links and rows"
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "md",
+        "value": "768px"
+      },
+      {
+        "name": "lg",
+        "value": "1024px"
+      },
+      {
+        "name": "xl",
+        "value": "1280px"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Dark pill",
+      "kind": "button",
+      "refersTo": "pill-dark",
+      "description": "Main action of a card.",
+      "html": "<button class=\"ds-dark\">New Bill</button>",
+      "css": ".ds-dark{background:#1f1a16;color:#fff;border:0;border-radius:9999px;padding:10px 20px;font:600 14px Figtree,\"Segoe UI\",sans-serif;transition:background .15s}.ds-dark:hover{background:#3a342e}.ds-dark:focus-visible{outline:2px solid #0f766e;outline-offset:2px}"
+    },
+    {
+      "name": "Light pill",
+      "kind": "button",
+      "refersTo": "pill-light",
+      "description": "Other actions.",
+      "html": "<button class=\"ds-light\">New Bill</button>",
+      "css": ".ds-light{background:#fff;color:#1f1a16;border:0;border-radius:9999px;padding:10px 20px;font:600 14px Figtree,\"Segoe UI\",sans-serif;transition:background .15s}.ds-light:hover{background:#efe9e1}.ds-light:focus-visible{outline:2px solid #0f766e;outline-offset:2px}"
+    },
+    {
+      "name": "Glass card",
+      "kind": "card",
+      "refersTo": "glass-card",
+      "description": "Holds one subject inside the panel.",
+      "html": "<div class=\"ds-card\">Sales today</div>",
+      "css": ".ds-card{background:rgba(255,255,255,.5);border:1px solid rgba(255,255,255,.6);border-radius:20px;padding:20px;color:#1f1a16;font:600 16px Figtree,\"Segoe UI\",sans-serif}"
+    }
+  ],
+  "narrative": {
+    "northStar": "The quiet room behind glass",
+    "overview": "A blurred, warm room lies behind two frosted panels: the side menu and the page. Everything the user needs is on lighter cards inside the page panel. Every screen uses this look. The login, lock and new-password screens have one panel of their own, and the bill designer covers the whole window in the same colors, without glass, so that the bill stays in focus.",
+    "keyCharacteristics": [],
+    "rules": [],
+    "dos": [
+      "**Do** keep text on the glass in ink or soft ink, so that it stays readable over dark parts of the room.",
+      "**Do** keep one `.pill-dark` button in a card or window.",
+      "**Do** use the classes and parts above before writing new styles."
+    ],
+    "donts": [
+      "**Don't** add another accent color, or a color for each page or report.",
+      "**Don't** use emoji as icons. Use `Icon`.",
+      "**Don't** put a `.glass` panel inside another one.",
+      "**Don't** load pictures or fonts from the internet."
+    ]
+  },
+  "designMdFingerprint": {
+    "algorithm": "sha256",
+    "normalization": "lf-v1",
+    "digest": "cefcae6590c4797675d3c06f829f04592c756a725785431656f2a9b66b346f7a"
+  }
+}

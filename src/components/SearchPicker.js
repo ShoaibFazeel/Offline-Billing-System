@@ -1,12 +1,6 @@
 import { useEffect, useRef, useState } from "react"
 import { searchRecords } from "../services/billItems"
 
-const HIGHLIGHTS = {
-  blue: ["hover:bg-blue-50", "bg-blue-100"],
-  indigo: ["hover:bg-indigo-50", "bg-indigo-100"],
-  emerald: ["hover:bg-emerald-50", "bg-emerald-100"],
-}
-
 /**
  * Search box with a list of matches: type, then click or use the arrow keys and Enter.
  * highlightFirst lets Enter pick the first match straight away.
@@ -19,10 +13,7 @@ export default function SearchPicker({
   renderRecord,
   inputRef,
   placeholder,
-  inputClassName,
-  listClassName = "mt-1.5 rounded-xl max-h-60",
-  itemClassName = "p-3",
-  color = "blue",
+  listClassName = "max-h-60",
   highlightFirst = false,
 }) {
   const [searchTerm, setSearchTerm] = useState("")
@@ -30,7 +21,6 @@ export default function SearchPicker({
   const containerRef = useRef(null)
   const listRef = useRef(null)
   const matches = searchRecords(records, searchTerm, fields)
-  const [hoverClass, selectedClass] = HIGHLIGHTS[color]
 
   useEffect(() => {
     const closeOnClickOutside = (event) => {
@@ -75,7 +65,7 @@ export default function SearchPicker({
       <input
         type="text"
         placeholder={placeholder}
-        className={inputClassName}
+        className="field"
         value={searchTerm}
         onChange={(event) => {
           setSearchTerm(event.target.value)
@@ -86,14 +76,12 @@ export default function SearchPicker({
         ref={inputRef}
       />
       {matches.length > 0 && (
-        <div
-          className={`absolute z-40 w-full bg-white border border-gray-200 shadow-xl overflow-auto divide-y divide-gray-100 ${listClassName}`}
-          ref={listRef}
-        >
+        <div className={`menu mt-1.5 ${listClassName}`} ref={listRef}>
           {matches.map((record, index) => (
             <div
               key={record._id}
-              className={`${itemClassName} ${hoverClass} cursor-pointer transition-colors ${index === selectedIndex ? selectedClass : ""}`}
+              className="menu-item"
+              data-active={index === selectedIndex}
               onClick={() => select(record)}
             >
               {renderRecord(record)}
@@ -117,11 +105,8 @@ export function ClientPicker({ clients, ...props }) {
       placeholder="Search client by name or phone number..."
       renderRecord={(client) => (
         <>
-          <div className="font-semibold text-gray-900 text-sm">{client.clientName}</div>
-          <div className="text-xs text-gray-500 mt-0.5 flex items-center gap-3">
-            <span>📞 {client.clientNumber}</span>
-            <span>📍 {client.clientAddress}</span>
-          </div>
+          <div className="font-semibold">{client.clientName}</div>
+          <div className="text-xs text-ink-soft">{[client.clientNumber, client.clientAddress].filter(Boolean).join(", ")}</div>
         </>
       )}
       {...props}
@@ -137,8 +122,8 @@ export function PersonPicker({ people, ...props }) {
       fields={PERSON_FIELDS}
       renderRecord={(person) => (
         <>
-          <div className="font-semibold text-gray-900 text-sm">{person.name}</div>
-          <div className="text-xs text-gray-500 mt-0.5">📞 {person.phoneNumber}</div>
+          <div className="font-semibold">{person.name}</div>
+          <div className="text-xs text-ink-soft">{person.phoneNumber}</div>
         </>
       )}
       {...props}

@@ -10,6 +10,7 @@ contextBridge.exposeInMainWorld("api", {
   lockSession: () => ipcRenderer.invoke("lock-session"),
   unlockSession: (password) => ipcRenderer.invoke("unlock-session", password),
   updateOwnAccount: (changes) => ipcRenderer.invoke("update-own-account", changes),
+  setOwnTheme: (theme) => ipcRenderer.invoke("set-own-theme", theme),
   getRoles: () => ipcRenderer.invoke("get-roles"),
   saveRole: (role) => ipcRenderer.invoke("save-role", role),
   deleteRole: (roleId) => ipcRenderer.invoke("delete-role", roleId),
@@ -66,12 +67,14 @@ contextBridge.exposeInMainWorld("api", {
 
   // Dashboard
   getDashboardStats: () => ipcRenderer.invoke("get-dashboard-stats"),
+  getSalesSummary: (today) => ipcRenderer.invoke("get-sales-summary", today),
 
   // Client-Product history
   getClientProduct: (clientId, productId, excludeBillId) =>
     ipcRenderer.invoke("get-client-product", { clientId, productId, excludeBillId }),
 
   // Settings and Company Info
+  getCompanyName: () => ipcRenderer.invoke("get-company-name"),
   getCompanyInfo: () => ipcRenderer.invoke("get-company-info"),
   updateCompanyInfo: (companyInfo) => ipcRenderer.invoke("update-company-info", companyInfo),
   getPrintDesigns: () => ipcRenderer.invoke("get-print-designs"),

@@ -152,7 +152,7 @@ function DesignCanvas({ design, pages, scale, isSnapping, selectedIds, onSelect,
         const byArea = Object.entries(boxes).sort(([, a], [, b]) => b.w * b.h - a.w * a.h)
         return (
           <div key={pageIndex}>
-            <p className="text-xs font-semibold text-slate-500 mb-1.5">Page {pageIndex + 1} of {pages.length}</p>
+            <p className="text-xs font-semibold text-ink-soft mb-1.5">Page {pageIndex + 1} of {pages.length}</p>
             <div
               data-testid={`design-page-${pageIndex + 1}`}
               className="relative bg-white shadow-lg select-none overflow-hidden"
@@ -176,7 +176,7 @@ function DesignCanvas({ design, pages, scale, isSnapping, selectedIds, onSelect,
                     key={id}
                     data-design-id={id}
                     onPointerDown={(event) => startMove(event, pageIndex, id)}
-                    className={`absolute cursor-move outline outline-1 ${isSelected ? "outline-blue-600 bg-blue-500/10 z-10" : isTable ? "outline-dashed outline-slate-300 hover:outline-blue-400" : "outline-transparent hover:outline-blue-400"}`}
+                    className={`absolute cursor-move outline outline-1 ${isSelected ? "outline-teal-700 bg-teal-600/10 z-10" : isTable ? "outline-dashed outline-black/25 hover:outline-teal-600" : "outline-transparent hover:outline-teal-600"}`}
                     style={{ left: box.x * scale - (width - box.w * scale) / 2, top: box.y * scale - (height - box.h * scale) / 2, width, height }}
                   >
                     {isSelected && isTable &&
@@ -188,7 +188,7 @@ function DesignCanvas({ design, pages, scale, isSnapping, selectedIds, onSelect,
                           className="absolute inset-y-0 w-2 -ml-1 cursor-col-resize flex justify-center"
                           style={{ left: `${end * 100}%` }}
                         >
-                          <div className="w-px bg-blue-400" />
+                          <div className="w-px bg-teal-600" />
                         </div>
                       ))}
                     {isSelected && selectedIds.length === 1 &&
@@ -197,7 +197,7 @@ function DesignCanvas({ design, pages, scale, isSnapping, selectedIds, onSelect,
                           key={handle}
                           data-handle={handle}
                           onPointerDown={(event) => startResize(event, pageIndex, id, handle)}
-                          className="absolute w-2 h-2 -ml-1 -mt-1 bg-white border border-blue-600"
+                          className="absolute w-2 h-2 -ml-1 -mt-1 bg-white border border-teal-700"
                           style={{ left: `${HANDLES[handle][0] * 100}%`, top: `${HANDLES[handle][1] * 100}%`, cursor: `${handle}-resize` }}
                         />
                       ))}

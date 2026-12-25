@@ -32,6 +32,24 @@ test("dashboard: company, counts, low stock and recent invoices", async () => {
   await page.getByPlaceholder(/search/i).first().fill("") // the page remembers its search
 })
 
+test("dashboard: sales of today, only for users who may see them", async () => {
+  const billDate = await page.evaluate(() => new Date().toLocaleDateString("en-CA"))
+  await app.call("addBill", records.bill([records.item(records.tablet, 3)], { billDate }))
+  await app.reload()
+  await app.go("/")
+  const today = page.locator("section", { hasText: "Sales today" })
+  await today.getByText("PKR 150.00").waitFor()
+  await today.getByText("From 1 bill").waitFor()
+  await page.getByText("Last 7 days").waitFor()
+
+  const clerk = await app.addUser("dashboard-clerk", { dashboard: "read", bills: "write" })
+  await app.logIn(clerk)
+  await page.getByText("Make a bill").waitFor()
+  assert.equal(await page.getByText("Sales today").count(), 0)
+  assert.equal(await page.getByRole("link", { name: "Update Stock" }).count(), 0)
+  await app.logIn(ADMIN)
+})
+
 test("inventory: add, change a sold-out product, copy without closing, and delete", async () => {
   await app.go("/inventory")
   await app.button("Add New Product").click()

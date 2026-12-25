@@ -5,7 +5,7 @@ import { useRecordEditor } from "../hooks/useRecordEditor"
 import { useSession } from "../hooks/useSession"
 import storageService from "../services/StorageService"
 import { CheckboxField, TextField } from "./FormFields"
-import { Badge, LoadMoreButton, PageLayout } from "./PageParts"
+import { LoadMoreButton, PageLayout } from "./PageParts"
 import { RecordForm, RecordPageHeader, RecordTable, SearchCard } from "./RecordPage"
 
 const EMPTY_PRODUCT = {
@@ -22,8 +22,8 @@ const EMPTY_PRODUCT = {
 
 const COLUMNS = [
   { title: "Product Name", look: "main", render: (product) => product.productName },
-  { title: "Company", render: (product) => (product.companyName ? `🏢 ${product.companyName}` : "-") },
-  { title: "Container Size", render: (product) => (product.containerSize ? `📦 ${product.containerSize}` : "-") },
+  { title: "Company", render: (product) => (product.companyName || "-") },
+  { title: "Container Size", render: (product) => (product.containerSize || "-") },
   { title: "Code No.", render: (product) => product.codeNumber || "-" },
   { title: "Batch No.", render: (product) => product.batchNumber || "-" },
   { title: "Sale Price", look: "price", render: (product) => `PKR ${product.productPrice.toFixed(2)}` },
@@ -31,9 +31,9 @@ const COLUMNS = [
 ]
 
 function StockBadge({ product }) {
-  if (product.hasInfiniteQuantity) return <Badge color="green">Unlimited Stock</Badge>
-  if (product.quantity === 0) return <Badge color="red">Out of Stock</Badge>
-  return <Badge color="blue">{product.quantity} in stock</Badge>
+  if (product.hasInfiniteQuantity) return <span className="badge">Unlimited Stock</span>
+  if (product.quantity === 0) return <span className="badge-red">Out of Stock</span>
+  return <span className="badge-teal">{product.quantity} in stock</span>
 }
 
 /** Opens the product from the dashboard's "Update Stock" link once, after searching for it if needed */
@@ -87,7 +87,6 @@ export default function InventoryManagement() {
   return (
     <PageLayout>
       <RecordPageHeader
-        icon="box"
         title="Inventory Management"
         subtitle="Manage products, pricing, stock levels, and packaging"
         addLabel="Add New Product"
@@ -118,7 +117,6 @@ function ProductForm({ editor }) {
 
   return (
     <RecordForm
-      icon="box"
       title={isNew ? "Add New Product" : "Edit Product"}
       submitLabel={isNew ? "Add Product" : "Update Product"}
       editor={editor}
@@ -140,12 +138,12 @@ function ProductForm({ editor }) {
           />
         )}
         <TextField label="Container Size" type="text" placeholder="e.g., 500ml, 1kg" {...field("containerSize")} />
+        <TextField label="Company Name" type="text" {...field("companyName")} />
       </div>
       <div className="grid grid-cols-2 gap-4">
         <TextField label="Code Number" isOptional type="text" {...field("codeNumber")} />
         <TextField label="Batch Number" isOptional type="text" {...field("batchNumber")} />
       </div>
-      <TextField label="Company Name" type="text" {...field("companyName")} />
       <CheckboxField
         label="Unlimited Quantity Available"
         checked={record.hasInfiniteQuantity}

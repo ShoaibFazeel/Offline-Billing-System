@@ -2,19 +2,18 @@ import configService from "../../services/ConfigService"
 import { formatMoney } from "../../services/money"
 import storageService from "../../services/StorageService"
 import Icon from "../Icon"
-import { TableHead } from "../PageParts"
+import { CardHeader, EmptyState, TableHead } from "../PageParts"
 import PermittedLink from "../PermittedLink"
-import { REPORT_COLORS } from "./reportTypes"
 
 const ALIGN_CLASSES = { left: "text-left", center: "text-center", right: "text-right" }
 
-export function ViewBillLink({ billKey, color }) {
+export function ViewBillLink({ billKey }) {
   return (
     <PermittedLink
       permission="bills"
       to={`/bill/${billKey}`}
       onClick={() => storageService.setLocalItem("billSourcePage", "reports")}
-      className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-xl text-xs font-bold transition-colors ${REPORT_COLORS[color].link}`}
+      className="chip"
     >
       <Icon name="eye" className="w-3.5 h-3.5" />
       View
@@ -24,73 +23,65 @@ export function ViewBillLink({ billKey, color }) {
 
 // ── Columns: { title, align, className, render(row) } ───────────
 
-export const invoiceColumn = (title, color) => ({
+export const invoiceColumn = (title) => ({
   title,
-  className: `text-sm font-bold ${REPORT_COLORS[color].text}`,
-  render: (row) => (
-    <span className={`px-2.5 py-1 border rounded-lg ${REPORT_COLORS[color].invoice}`}>#{row.billId || row._id}</span>
-  ),
+  className: "font-semibold tabular-nums",
+  render: (row) => `#${row.billId || row._id}`,
 })
 
-export const actionsColumn = (render) => ({ title: "Actions", align: "right", className: "text-sm font-medium", render })
+export const actionsColumn = (render) => ({ title: "Actions", align: "right", render })
 
-const BonusTag = () => <span className="ml-1 px-1.5 py-0.5 bg-amber-100 text-amber-800 text-[10px] font-bold rounded">Bonus</span>
+const BonusTag = () => <span className="badge-teal ml-1.5">Bonus</span>
 
 export const dateColumn = {
   title: "Date",
-  className: "text-sm text-gray-600 font-medium",
+  className: "tabular-nums",
   render: (row) => configService.formatDate(row.billDate),
 }
-export const partyColumn = { title: "Party Name", className: "text-sm font-bold text-gray-900", render: (row) => row.clientName }
-export const addressColumn = { title: "Address", className: "text-sm text-gray-500", render: (row) => row.clientAddress }
-export const phoneColumn = { title: "Phone Number", className: "text-xs text-gray-600 font-mono", render: (row) => row.clientPhone }
+export const partyColumn = { title: "Party Name", className: "font-semibold", render: (row) => row.clientName }
+export const addressColumn = { title: "Address", className: "text-ink-soft", render: (row) => row.clientAddress }
+export const phoneColumn = { title: "Phone Number", className: "tabular-nums", render: (row) => row.clientPhone }
 export const itemColumn = {
   title: "Item",
-  className: "text-sm font-bold text-gray-900",
+  className: "font-semibold",
   render: (row) => <>{row.productName}{row.isBonus && <BonusTag />}</>,
 }
 export const quantityColumn = {
   title: "Quantity",
   align: "center",
-  className: "text-sm font-black text-gray-900",
+  className: "font-semibold tabular-nums",
   render: (row) => row.quantity,
 }
 export const quantityWithBonusColumn = { ...quantityColumn, render: (row) => <>{row.quantity}{row.isBonus && <BonusTag />}</> }
 export const rateColumn = {
   title: "Rate",
   align: "right",
-  className: "text-sm text-gray-700 font-semibold",
+  className: "tabular-nums",
   render: (row) => formatMoney(row.rate),
 }
 export const discountColumn = {
   title: "Discount",
   align: "right",
-  className: "text-xs text-gray-700 font-medium",
+  className: "tabular-nums",
   render: (row) => `${row.discount}%${row.extraDiscount ? ` + ${row.extraDiscount}%` : ""}`,
 }
 export const totalColumn = {
   title: "Total (PKR)",
   align: "right",
-  className: "text-sm font-extrabold text-gray-900",
+  className: "font-semibold tabular-nums",
   render: (row) => formatMoney(row.total),
 }
 
-/** isCompact leaves room for more columns */
-export function ReportTable({ columns, rows, color, isCompact }) {
+export function ReportTable({ columns, rows }) {
   return (
-    <div className="overflow-x-auto">
-      <table className="min-w-full divide-y divide-gray-200">
-        <TableHead columns={columns} cellClass={isCompact ? "px-4 py-3.5" : "px-6 py-3.5"} />
-        <tbody className="bg-white divide-y divide-gray-200">
+    <div className="table-scroll">
+      <table className="data-table">
+        <TableHead columns={columns} />
+        <tbody>
           {rows.map((row, index) => (
-            <tr key={index} className={`${REPORT_COLORS[color].row} transition-colors`}>
-              {columns.map(({ title, align = "left", className, render }) => (
-                <td
-                  key={title}
-                  className={`${isCompact ? "px-4 py-3.5" : "px-6 py-4"} whitespace-nowrap ${ALIGN_CLASSES[align]} ${className}`}
-                >
-                  {render(row)}
-                </td>
+            <tr key={index}>
+              {columns.map(({ title, align = "left", className = "", render }) => (
+                <td key={title} className={`whitespace-nowrap ${ALIGN_CLASSES[align]} ${className}`}>{render(row)}</td>
               ))}
             </tr>
           ))}
@@ -100,23 +91,51 @@ export function ReportTable({ columns, rows, color, isCompact }) {
   )
 }
 
-export function ReportCard({ children }) {
-  return <section className="bg-white rounded-2xl shadow-md border border-slate-200/80 overflow-hidden">{children}</section>
-}
-
-export function ReportTag({ color, children }) {
-  return <span className={`px-2.5 py-0.5 text-xs font-bold rounded-full ${REPORT_COLORS[color].tag}`}>{children}</span>
-}
-
-export function EmptyReport({ icon, title, text }) {
+/** A table with its title, some tags beside it, a text on the right, and totals below */
+export function ReportCard({ title, tags = [], note, figures = [], children }) {
   return (
-    <div className="bg-white rounded-2xl shadow-md border border-slate-200/80 p-12 text-center">
-      <div className="w-12 h-12 bg-slate-100 text-gray-400 rounded-full flex items-center justify-center mx-auto mb-3">
-        <Icon name={icon} className="w-6 h-6" />
-      </div>
-      <h3 className="text-sm font-bold text-gray-900 mb-1">{title}</h3>
-      <p className="text-sm text-gray-500 max-w-md mx-auto">{text}</p>
-    </div>
+    <section className="glass-card">
+      <CardHeader
+        title={
+          <span className="flex flex-wrap items-center gap-2.5">
+            {title}
+            {tags.filter(Boolean).map((tag) => (
+              <span key={tag} className="badge tracking-normal">{tag}</span>
+            ))}
+          </span>
+        }
+      >
+        {note && <span className="text-sm font-semibold tabular-nums">{note}</span>}
+      </CardHeader>
+      {children}
+      {figures.length > 0 && (
+        <div className="mt-2 border-t border-ink/10 pt-4">
+          <ReportFigures figures={figures} />
+        </div>
+      )}
+    </section>
+  )
+}
+
+/** figures is a list of { label, value }. The last one is the total, on the right side. */
+export function ReportFigures({ figures }) {
+  return (
+    <dl className="flex flex-wrap items-baseline gap-x-8 gap-y-2">
+      {figures.map(({ label, value }) => (
+        <div key={label} className="flex items-baseline gap-2 last:ml-auto last:text-xl last:tracking-tight">
+          <dt className="text-sm tracking-normal text-ink-soft">{label}</dt>
+          <dd className="font-semibold tabular-nums">{value}</dd>
+        </div>
+      ))}
+    </dl>
+  )
+}
+
+export function EmptyReport({ title, text }) {
+  return (
+    <section className="glass-card">
+      <EmptyState title={title} text={text} />
+    </section>
   )
 }
 

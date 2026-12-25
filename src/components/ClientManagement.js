@@ -2,21 +2,21 @@ import { useState } from "react"
 import { useLazyData } from "../hooks/useLazyData"
 import { useRecordEditor } from "../hooks/useRecordEditor"
 import { useSession } from "../hooks/useSession"
+import { FilerBadge } from "./BillParts"
 import { CheckboxField, TextAreaField, TextField } from "./FormFields"
-import { Badge, LoadMoreButton, PageLayout } from "./PageParts"
+import { LoadMoreButton, PageLayout } from "./PageParts"
 import { RecordForm, RecordPageHeader, RecordTable, SearchCard } from "./RecordPage"
 
 const EMPTY_CLIENT = { clientName: "", clientNumber: "", clientAddress: "", isFiler: false, ntnNumber: "" }
 
 const COLUMNS = [
   { title: "Client Name", look: "main", render: (client) => client.clientName },
-  { title: "Contact Phone", render: (client) => `📞 ${client.clientNumber}` },
+  { title: "Contact Phone", render: (client) => client.clientNumber },
   { title: "Address", look: "light", render: (client) => client.clientAddress },
   {
     title: "Filer Status",
     look: "badge",
-    render: (client) =>
-      client.isFiler ? <Badge color="green">Filer (NTN: {client.ntnNumber})</Badge> : <Badge color="amber">Non-Filer</Badge>,
+    render: (client) => <FilerBadge client={client} />,
   },
 ]
 
@@ -47,7 +47,6 @@ export default function ClientManagement() {
   return (
     <PageLayout>
       <RecordPageHeader
-        icon="users"
         title="Client Directory"
         subtitle="Manage customer accounts, tax filer status, and contact details"
         addLabel="Add New Client"

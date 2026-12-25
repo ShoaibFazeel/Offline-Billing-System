@@ -14,7 +14,6 @@ const FIELD_OFFICERS = {
   label: "Field officer",
   plural: "field officers",
   shortLabel: "Officer",
-  icon: "check-circle",
   title: "Field Officer Management",
   subtitle: "Manage field officers and contact credentials",
   tableTitle: "Registered Officers",
@@ -32,7 +31,6 @@ const SALESMEN = {
   label: "Salesman",
   plural: "salesmen",
   shortLabel: "Salesman",
-  icon: "person-add",
   title: "Salesman Management",
   subtitle: "Manage salesmen representatives and contact info",
   tableTitle: "Registered Salesmen",
@@ -70,14 +68,14 @@ function PeopleManagement({ people }) {
 
   return (
     <PageLayout>
-      <RecordPageHeader icon={people.icon} title={people.title} subtitle={people.subtitle} addLabel={people.addLabel} editor={editor} />
+      <RecordPageHeader title={people.title} subtitle={people.subtitle} addLabel={people.addLabel} editor={editor} />
       <SearchCard value={searchTerm} onChange={setSearchTerm} placeholder={`Search ${plural} by name or phone number...`} />
       <RecordTable
         title={people.tableTitle}
         count={`${shownPeople.length} records`}
         columns={[
           { title: `${shortLabel} Name`, look: "main", render: (person) => person.name },
-          { title: "Phone Number", render: (person) => `📞 ${person.phoneNumber}` },
+          { title: "Phone Number", render: (person) => person.phoneNumber },
         ]}
         records={shownPeople}
         emptyText={

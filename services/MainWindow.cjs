@@ -1,6 +1,6 @@
 const path = require("path")
 const { fileURLToPath } = require("url")
-const { app, BrowserWindow, Menu, dialog, shell } = require("electron")
+const { app, BrowserWindow, Menu, nativeTheme, dialog, shell } = require("electron")
 
 const ROOT = path.join(__dirname, "..")
 
@@ -49,6 +49,7 @@ function createMainWindow() {
   const window = new BrowserWindow({
     width: 1200,
     height: 800,
+    backgroundColor: nativeTheme.shouldUseDarkColors ? "#12100e" : "#b3a391", // until the screen is drawn
     // Windows draws a white line under a visible menu in dark mode. The Alt key still shows the menu.
     autoHideMenuBar: true,
     webPreferences: {

@@ -168,7 +168,8 @@ test("own columns are printed and kept in a saved design", () => {
   for (const text of ["Details", "Cough Syrup", "Acme Pharma / B-100"]) assert.ok(texts.includes(text), text)
 })
 
-test("the text shown for a standard column prints the same as the column itself", () => {
+test("the text shown for a standard column prints the same as the column itself", (context) => {
+  context.mock.timers.enable({ apis: ["Date"], now: new Date("2026-12-24T10:00:00") }) // the time of printing is on the page
   const withTexts = (design) => ({ ...design, table: { ...design.table, columns: design.table.columns.map((column) => ({ ...column, text: types.getColumnText(column) })) } })
   assert.deepEqual(layOut("invoice", "normal", 6, withTexts), layOut("invoice", "normal", 6))
 })

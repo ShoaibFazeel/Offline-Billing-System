@@ -3,8 +3,6 @@ import toast from "react-hot-toast"
 import { useRunOnce } from "../../hooks/useRunOnce"
 import { SectionTitle } from "../PageParts"
 
-const buttonClass = "disabled:bg-gray-400 text-white font-bold py-2.5 px-5 rounded-xl text-sm shadow-md transition-all"
-
 export default function UpdateSettings() {
   const [status, setStatus] = useState("Ready to check for updates")
   const [isChecking, runOnce] = useRunOnce()
@@ -38,23 +36,23 @@ export default function UpdateSettings() {
     <div className="max-w-2xl">
       <SectionTitle title="Application Updates" subtitle="Check for and install the latest application updates" />
       <div className="space-y-4">
-        <div className="p-5 bg-slate-50 border border-slate-200 rounded-2xl">
-          <p className="text-sm text-gray-600 mb-4">
+        <div className="tile p-5">
+          <p className="text-sm text-ink-soft mb-4">
             The application automatically checks GitHub Releases for newer versions and prompts you to install them. You can also check
             manually below.
           </p>
-          <div className="flex flex-wrap gap-3">
-            <button type="button" onClick={checkForUpdates} disabled={isChecking} className={`${buttonClass} bg-blue-600 hover:bg-blue-700`}>
+          <div className="flex flex-wrap gap-2">
+            <button type="button" onClick={checkForUpdates} disabled={isChecking} className="pill-dark">
               {isChecking ? "Checking..." : "Check for Updates"}
             </button>
-            <button type="button" onClick={installUpdate} className={`${buttonClass} bg-emerald-600 hover:bg-emerald-700`}>
+            <button type="button" onClick={installUpdate} className="pill-light">
               Install Pending Update
             </button>
           </div>
         </div>
-        <div className="p-5 bg-white border border-gray-200 rounded-2xl">
-          <h3 className="text-sm font-extrabold text-gray-900 mb-2">Current Status</h3>
-          <p className="text-sm text-gray-600 font-medium">{status}</p>
+        <div className="tile p-5">
+          <h3 className="mb-1 font-semibold">Current Status</h3>
+          <p className="text-sm text-ink-soft">{status}</p>
         </div>
       </div>
     </div>

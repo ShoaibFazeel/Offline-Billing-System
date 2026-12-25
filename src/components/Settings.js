@@ -30,29 +30,25 @@ export default function Settings() {
 
   return (
     <PageLayout>
-      <PageHeader icon="gear" title="Application Settings" subtitle="Configure roles, company info, and system preferences" />
+      <PageHeader title="Application Settings" subtitle="Configure roles, company info, and system preferences" />
 
-      <div className="bg-white rounded-2xl shadow-md border border-slate-200/80 overflow-hidden">
-        <div className="flex border-b border-gray-200 bg-slate-50 overflow-x-auto">
-          {tabs.map((tab) => (
-            <button
-              key={tab.id}
-              onClick={() => setSelectedTab(tab.id)}
-              className={`flex items-center gap-1.5 px-4 py-3.5 font-bold text-xs uppercase tracking-wider whitespace-nowrap transition-all ${
-                tab === activeTab
-                  ? "bg-white text-blue-700 border-b-2 border-blue-600 shadow-sm"
-                  : "text-gray-500 hover:text-gray-800 hover:bg-gray-100"
-              }`}
-            >
-              <Icon name={tab.icon} className="w-4 h-4" />
-              {tab.label}
-            </button>
-          ))}
-        </div>
-        <div className="p-6 sm:p-8">
-          <TabContent />
-        </div>
+      <div className="mb-4 flex w-fit max-w-full flex-wrap gap-1 rounded-[24px] bg-surface/50 p-1">
+        {tabs.map((tab) => (
+          <button
+            key={tab.id}
+            onClick={() => setSelectedTab(tab.id)}
+            aria-current={tab === activeTab ? "true" : undefined}
+            className={`pill px-4 py-2 ${tab === activeTab ? "bg-main text-on-main" : "hover:bg-surface/80"}`}
+          >
+            <Icon name={tab.icon} className="w-4 h-4" strokeWidth="1.75" />
+            {tab.label}
+          </button>
+        ))}
       </div>
+
+      <section className="glass-card p-6">
+        <TabContent />
+      </section>
     </PageLayout>
   )
 }

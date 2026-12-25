@@ -13,7 +13,9 @@ A desktop app for wholesalers and distributors to manage stock and clients, make
 - **Reports**: daily sales with profit, and sales by item and by company
 - **PDF invoices and reports**: download or print
 - **Bill designer**: change the layout of bills and reports, for normal and thermal printers
+- **Dashboard**: start a bill, see low stock and the last invoices. Admins also see sales of today and the last 7 days, and can allow this for a role with **Sales on the dashboard**
 - **Users and roles**: create your own roles, choose what each one can see and change, and give every person their own login
+- **Light and dark theme**: every user chooses their own under **My Profile**, and the app changes to it when they log in
 - **Backup and restore**: save all data to a file and load it again
 - **Automatic updates**: new versions are downloaded from GitHub releases when the computer is online
 
@@ -35,7 +37,7 @@ An admin creates roles under **Settings > Manage Roles**. For each area, such as
 
 After 5 wrong passwords the login waits, longer each time. The app locks after 15 minutes without use, and keeps a half-made bill open behind the lock. Under **Settings > Activity**, admins see who created, changed or cancelled bills, and other changes. Lowering a saved bill needs the **Cancel invoices** permission.
 
-Users change their own username and password under **My Profile**. A backup does not include users and roles, so add them again when you move to another computer.
+Users change their own username, password and theme under **My Profile**. A backup does not include users and roles, so add them again when you move to another computer.
 
 ## Bill design
 

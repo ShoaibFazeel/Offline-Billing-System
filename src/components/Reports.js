@@ -9,13 +9,11 @@ import { formatMoney } from "../services/money"
 import { createReport } from "../services/reportData"
 import { HeaderFigure, HeaderFigures } from "./BillParts"
 import Icon from "./Icon"
-import { PageHeader, PageLayout, Spinner } from "./PageParts"
+import { CardHeader, EmptyState, PageHeader, PageLayout, Spinner } from "./PageParts"
 import DailyReport from "./reports/DailyReport"
 import ReportFilters, { ReportTypeTabs } from "./reports/ReportFilters"
-import { getReportType, REPORT_COLORS } from "./reports/reportTypes"
+import { getReportType } from "./reports/reportTypes"
 import { CompanyReport, ItemCompanyReport, ItemReport } from "./reports/SalesReports"
-
-const buttonClass = "flex-1 sm:flex-none flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl font-bold text-sm transition-all"
 
 /** The bills of the chosen dates. null until a report is generated, and again when a filter changes. */
 function useReportBills() {
@@ -59,15 +57,11 @@ export default function Reports() {
 function LoadFailure({ message, onRetry }) {
   return (
     <div className="max-w-7xl mx-auto p-4">
-      <div className="bg-red-50 border border-red-200 text-red-700 p-6 rounded-2xl shadow-sm flex items-center justify-between">
-        <div>
-          <h3 className="font-bold text-lg">Error Loading Data</h3>
-          <p className="text-sm mt-1">{message}</p>
-        </div>
-        <button onClick={onRetry} className="px-4 py-2 bg-red-600 hover:bg-red-700 text-white rounded-xl text-sm font-bold transition-colors">
-          Try Again
-        </button>
-      </div>
+      <section className="glass-card">
+        <EmptyState title="Error Loading Data" text={message}>
+          <button onClick={onRetry} className="pill-dark">Try Again</button>
+        </EmptyState>
+      </section>
     </div>
   )
 }
@@ -79,7 +73,7 @@ function ReportsPage({ options, onReloadOptions }) {
 
   const { clients, products, companies } = options
   const { reportType } = filters
-  const { color, totalLabel } = getReportType(reportType)
+  const { totalLabel } = getReportType(reportType)
   const report = useMemo(() => bills && createReport({ bills, clients, products }, filters), [bills, clients, products, filters])
   const product = products.find((candidate) => candidate._id === filters.selectedProductId)
 
@@ -118,67 +112,44 @@ function ReportsPage({ options, onReloadOptions }) {
 
   return (
     <PageLayout>
-      <PageHeader icon="chart" title="Sales Reports" subtitle="Analyze daily sales, item performance, and company reports">
+      <PageHeader title="Sales Reports" subtitle="Analyze daily sales, item performance, and company reports">
         <HeaderFigures>
-          <HeaderFigure label={totalLabel}>
-            <span className="text-lg sm:text-xl font-bold tracking-tight text-white">{formatMoney(report?.totalAmount)}</span>
-          </HeaderFigure>
+          <HeaderFigure label={totalLabel}>{formatMoney(report?.totalAmount)}</HeaderFigure>
         </HeaderFigures>
       </PageHeader>
 
-      <div className="bg-white rounded-2xl shadow-md border border-slate-200/80 p-5 mb-6">
-        <ReportTypeTabs selected={reportType} onSelect={(type) => handleFilterChange({ reportType: type })} />
+      <ReportTypeTabs selected={reportType} onSelect={(type) => handleFilterChange({ reportType: type })} />
 
-        <div className="flex items-center justify-between mb-4">
-          <h2 className="text-sm font-bold text-gray-800 uppercase tracking-wider flex items-center gap-2">
-            <Icon name="filter" className="w-4 h-4 text-blue-600" />
-            Report Filters
-          </h2>
-          <button onClick={handleReset} className="text-xs font-semibold text-blue-600 hover:text-blue-800 hover:underline transition-colors">
-            Reset Filters
-          </button>
-        </div>
+      <section className="glass-card mb-4">
+        <CardHeader title="Report Filters">
+          <button onClick={handleReset} className="text-link">Reset Filters</button>
+        </CardHeader>
         {/* The key also empties search boxes in which nothing was chosen yet */}
         <ReportFilters key={resetCount} filters={filters} options={options} onChange={handleFilterChange} />
 
-        <div className="pt-4 border-t border-gray-200 flex flex-col sm:flex-row justify-between items-center gap-3">
-          <button
-            onClick={onReloadOptions}
-            className="flex items-center gap-2 text-gray-600 bg-gray-100 hover:bg-gray-200 px-5 py-2.5 rounded-xl font-bold transition-colors text-sm w-full sm:w-auto justify-center border border-gray-200 shadow-sm"
-          >
+        <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-ink/10 pt-5">
+          <button onClick={onReloadOptions} className="text-link flex items-center gap-1.5">
             <Icon name="refresh" className="w-4 h-4" />
             Refresh Filter Options
           </button>
-          <div className="flex gap-3 w-full sm:w-auto">
-            <button
-              onClick={generateReport}
-              disabled={isLoading}
-              className={`${buttonClass} bg-blue-600 hover:bg-blue-700 disabled:bg-blue-300 text-white shadow-sm`}
-            >
-              {isLoading ? "Generating..." : "Generate Report"}
-            </button>
-            <button
-              onClick={() => openPdf(createPdfBytes)}
-              disabled={!report}
-              className={`${buttonClass} bg-white border border-gray-300 hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed text-gray-700 shadow-sm`}
-            >
+          <div className="flex flex-wrap gap-2">
+            <button onClick={() => openPdf(createPdfBytes)} disabled={!report} className="pill-light">
               <Icon name="printer" className="w-4 h-4" />
               Print Report
             </button>
-            <button
-              onClick={() => downloadPdf(createPdfBytes, getReportFileName(filters, product))}
-              disabled={!report}
-              className={`${buttonClass} ${REPORT_COLORS[color].button} text-white shadow-md hover:shadow-lg disabled:opacity-50 disabled:cursor-not-allowed`}
-            >
+            <button onClick={() => downloadPdf(createPdfBytes, getReportFileName(filters, product))} disabled={!report} className="pill-light">
               <Icon name="download" className="w-4 h-4" />
               Generate PDF
             </button>
+            <button onClick={generateReport} disabled={isLoading} className="pill-dark">
+              {isLoading ? "Generating..." : "Generate Report"}
+            </button>
           </div>
         </div>
-      </div>
+      </section>
 
       {!report && (
-        <div className="py-12 text-center text-sm font-semibold text-slate-500" role={isLoading ? "status" : undefined}>
+        <div className="py-12 text-center text-sm text-ink-soft" role={isLoading ? "status" : undefined}>
           {isLoading ? "Generating report..." : "Report not generated"}
         </div>
       )}

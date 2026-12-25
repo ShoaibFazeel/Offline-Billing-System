@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react"
 import toast from "react-hot-toast"
 import { useLastPurchase } from "../components/BillItemHelpers"
 import { calculateItemTotal, createBillItem, createBonusItem, findItemProblem, getProductFields } from "../services/billItems"
+import { askToConfirm } from "../services/confirm"
 
 const NUMBER_FIELDS = ["quantity", "rate", "discount", "extraDiscount"]
 
@@ -172,8 +173,14 @@ export function useBillItemEditor({ items, onItemsChange, products, clientId, ex
       ["rate", "discount", "extraDiscount"].some((field) => Number(item[field] || 0) !== Number(items[index][field] || 0))
     ).length
     if (changedCount === 0) return
-    const question = `${changedCount} of the added products have another price or discount for ${client.clientName}. Use the prices of ${client.clientName}?`
-    if (window.confirm(question)) onItemsChange(repriced)
+    const question = {
+      title: `Use the prices of ${client.clientName}?`,
+      message: `${changedCount} of the added products have another price or discount for this client.`,
+      confirmLabel: "Use these prices",
+      cancelLabel: "Keep prices",
+      variant: "primary",
+    }
+    if (await askToConfirm(question)) onItemsChange(repriced)
   }
 
   /** Handles the window's keyboard shortcuts. Returns true when the key press was one of them. */

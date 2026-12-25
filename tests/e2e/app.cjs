@@ -30,6 +30,7 @@ async function openApp({ folder = createDataFolder(), env = {} } = {}) {
   const electron = await _electron.launch({
     executablePath: electronPath,
     args: [ROOT, `--user-data-dir=${folder}`],
+    colorScheme: null, // or Playwright would keep the app light
     env: { ...process.env, NODE_ENV: "production", ...env },
   })
   try {
@@ -76,14 +77,12 @@ async function prepareApp(electron, folder) {
   const page = await electron.firstWindow()
   page.setDefaultTimeout(10000)
   const errors = []
-  const dialogs = []
-  const state = { acceptDialogs: true }
   page.on("pageerror", (error) => errors.push(error.message))
   page.on("console", (message) => message.type() === "error" && errors.push(message.text()))
   page.on("dialog", (dialog) => {
-    if (dialog.type() !== "beforeunload") dialogs.push(dialog.message())
-    const answer = state.acceptDialogs || dialog.type() === "beforeunload" ? dialog.accept() : dialog.dismiss()
-    answer.catch(() => {})
+    // The app asks in its own window. See answer below.
+    if (dialog.type() !== "beforeunload") errors.push(`Plain pop-up: ${dialog.message()}`)
+    dialog.accept().catch(() => {})
   })
   // Messages slide over the buttons at the top right. A person waits, a test clicks through them.
   await page.addInitScript(() => {
@@ -143,6 +142,15 @@ async function prepareApp(electron, folder) {
     await page.keyboard.press("Enter")
   }
 
+  /** Answer the question that the app asks, and return its title */
+  const answer = async (isYes) => {
+    const dialog = page.getByRole("alertdialog")
+    const title = await dialog.getByRole("heading").innerText()
+    await dialog.getByRole("button").nth(isYes ? -1 : 1).click()
+    await dialog.waitFor({ state: "detached" })
+    return title
+  }
+
   const waitForFocus = (selector) => page.waitForFunction((target) => document.activeElement?.matches(target), selector)
 
   /** Open the item window of a bill, choose a product and type its quantity. The window stays open. */
@@ -182,7 +190,7 @@ async function prepareApp(electron, folder) {
     if (!keepFolder) deleteDataFolder(folder)
   }
 
-  return { electron, page, folder, errors, dialogs, state, call, button, row, go, reload, logIn, addUser, pick, waitForFocus, enterItem, download, chooseFile, testLog, close }
+  return { electron, page, folder, errors, call, button, row, go, reload, logIn, addUser, pick, answer, waitForFocus, enterItem, download, chooseFile, testLog, close }
 }
 
 /** The records most tests need. Syrup has limited stock and a purchase price, Tablet has neither. */

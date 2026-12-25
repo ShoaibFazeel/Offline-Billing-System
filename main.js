@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, shell } = require("electron")
+const { app, BrowserWindow, ipcMain, nativeTheme, shell } = require("electron")
 const path = require("path")
 const fs = require("fs")
 const { ACCESS_RULES } = require("./services/accessRules.cjs")
@@ -37,6 +37,11 @@ const updater = createUpdater((type, payload) => {
   if (isWindowOpen()) mainWindow.webContents.send("update-status", { type, payload })
 })
 
+/** Turns the screens, the title bar and the message boxes light or dark. index.css follows it. */
+function showTheme() {
+  nativeTheme.themeSource = accounts.getLastTheme()
+}
+
 function openStores() {
   db = openDatabase(DATABASE_FILE)
   accounts = createAccounts(db)
@@ -63,6 +68,7 @@ const isWindowOpen = () => Boolean(mainWindow && !mainWindow.isDestroyed())
 function startApp() {
   openStores()
   openedPdfs.deleteAll()
+  showTheme()
   mainWindow = createMainWindow()
   updater.start()
   app.on("activate", () => {
@@ -141,6 +147,7 @@ handle("login", (credentials) => {
   try {
     const session = accounts.login(credentials)
     activity.record("Logged in")
+    showTheme()
     return session
   } catch (error) {
     if (error.message === "Wrong username or password") activity.record("Failed login")
@@ -151,6 +158,11 @@ handle("logout", () => accounts.logout())
 handle("lock-session", () => accounts.lock())
 handle("unlock-session", (password) => accounts.unlock(password))
 handle("update-own-account", (changes) => accounts.updateOwnAccount(changes))
+handle("set-own-theme", (theme) => {
+  const session = accounts.setOwnTheme(theme)
+  showTheme()
+  return session
+})
 
 handle("get-roles", () => accounts.getRoles())
 handle("save-role", (role) => {
@@ -232,11 +244,13 @@ handle("get-dashboard-stats", () => {
   const stats = billStore.getDashboardStats()
   return { ...stats, recentBills: forCurrentUser(stats.recentBills) }
 })
+handle("get-sales-summary", (today) => billStore.getSalesSummary(today))
 handle("open-pdf", (pdfData) => openedPdfs.open(pdfData))
 
 // ─────────────────────────────────────────────────────────────────
 // Settings and updates
 // ─────────────────────────────────────────────────────────────────
+handle("get-company-name", () => settings.getCompanyInfo().companyName || "")
 handle("get-company-info", () => settings.getCompanyInfo())
 handle("update-company-info", (companyInfo) => settings.saveCompanyInfo(companyInfo))
 handle("get-print-designs", () => settings.getPrintDesigns())

@@ -39,9 +39,11 @@ export function SessionProvider({ children }) {
 
   const updateAccount = useCallback(async (changes) => setSession(await window.api.updateOwnAccount(changes)), [])
 
+  const setTheme = useCallback(async (theme) => setSession(await window.api.setOwnTheme(theme)), [])
+
   const value = useMemo(
-    () => ({ session, login, logout, lock, unlock, updateAccount, can: (key, level = "read") => hasLevel(session?.permissions, key, level) }),
-    [session, login, logout, lock, unlock, updateAccount],
+    () => ({ session, login, logout, lock, unlock, updateAccount, setTheme, can: (key, level = "read") => hasLevel(session?.permissions, key, level) }),
+    [session, login, logout, lock, unlock, updateAccount, setTheme],
   )
 
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>

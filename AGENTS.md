@@ -29,6 +29,8 @@ Important files:
 - `src/services/DataService.js`: loads and caches lists for the screens
 - `src/services/billItems.js`, `src/services/reportData.js`: calculations of the bill screens and the reports, without React
 - `src/components/PageParts.js`, `src/components/RecordPage.js`, `src/components/BillParts.js`: the parts that screens are built from
+- `src/components/dashboard/`: the cards of the dashboard
+- `DESIGN.md`: the look of every screen, and the classes and parts to build new ones from
 
 ## Rules that must stay true
 
@@ -104,6 +106,7 @@ npm run dev -- --user-data-dir=C:\temp\billing-test
 - JavaScript without TypeScript. No semicolons, double quotes, two spaces.
 - Backend files end in `.cjs` and use `require`. Files in `src/` use `import`.
 - Simple, readable code with clear names. Short comments that explain why, not what.
+- Colors by name (`bg-surface`, `text-ink`, `bg-main`), never fixed ones, so that both themes work. Ask questions with `askToConfirm`, never `window.confirm`.
 - Reuse what is there first: `PageParts`, `RecordPage`, `Icon`, `ConfirmDialog`, `FormFields`, `SearchPicker`, `HiddenAmount`, `useLazyData`, `useRunOnce` and `useUnsavedChanges`.
 - Call `dataService.markChanged("products")` with the kinds that changed, `markBillsChanged()` or `clearAllCache()` after a change, or screens keep showing old data.
 - Texts in the app are short, simple English. Dates go through `configService`, and amounts through `formatMoney`.

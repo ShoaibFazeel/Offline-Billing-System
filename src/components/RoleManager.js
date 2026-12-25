@@ -4,14 +4,11 @@ import { NO_ACCESS, PERMISSIONS, changePermission } from "../../services/permiss
 import { useRunOnce } from "../hooks/useRunOnce"
 import { useSession } from "../hooks/useSession"
 import { getApiErrorMessage } from "../services/apiError"
-import { primaryButtonClass, TextField } from "./FormFields"
+import { TextField } from "./FormFields"
+import { SectionTitle } from "./PageParts"
 
 const LEVEL_LABELS = { none: "No access", read: "Read-only", write: "Read and write" }
 const GROUPS = [...new Set(PERMISSIONS.map(({ group }) => group))]
-
-const smallButtonClass = "px-3 py-1.5 rounded-xl text-xs font-bold transition-colors disabled:opacity-50"
-const grayButtonClass = `${smallButtonClass} bg-gray-100 hover:bg-gray-200 text-gray-700`
-const redButtonClass = `${smallButtonClass} bg-red-50 hover:bg-red-100 text-red-600`
 
 // Without a read level, write is simply allowed or not
 const getLevelLabel = (permission, level) =>
@@ -32,28 +29,28 @@ function RoleForm({ role, onSave, onCancel, isBusy }) {
 
   return (
     <form onSubmit={handleSubmit} className="space-y-6">
-      <h3 className="text-base font-extrabold text-gray-900">{role ? `Edit role: ${role.name}` : "Add new role"}</h3>
+      <h3 className="text-lg font-semibold tracking-tight">{role ? `Edit role: ${role.name}` : "Add new role"}</h3>
       <div className="max-w-md">
         <TextField id="roleName" label="Role Name" value={name} onChange={setName} placeholder="For example: Cashier" autoFocus required />
       </div>
       <div>
-        <h4 className="text-xs font-bold uppercase tracking-wider text-gray-700">Permissions</h4>
-        <p className="text-xs text-gray-500 mt-1 mb-3">Choose what people with this role can see and change.</p>
-        <div className="border border-gray-200 rounded-2xl overflow-hidden">
+        <h4 className="font-semibold">Permissions</h4>
+        <p className="mb-3 mt-0.5 text-sm text-ink-soft">Choose what people with this role can see and change.</p>
+        <div className="space-y-4">
           {GROUPS.map((group) => (
-            <div key={group}>
-              <div className="px-4 py-2 bg-slate-50 border-b border-gray-200 text-xs font-extrabold text-gray-500 uppercase tracking-wider">{group}</div>
+            <div key={group} className="tile px-5 py-2">
+              <h5 className="pb-1 pt-2 text-sm text-ink-soft">{group}</h5>
               {PERMISSIONS.filter((permission) => permission.group === group).map((permission) => (
-                <div key={permission.key} className="flex items-center justify-between gap-4 px-4 py-3 border-b border-gray-100">
+                <div key={permission.key} className="flex items-center justify-between gap-4 border-t border-ink/10 py-3">
                   <div>
-                    <label htmlFor={`permission-${permission.key}`} className="text-sm font-bold text-gray-900">{permission.label}</label>
-                    <p className="text-xs text-gray-500">{permission.description}</p>
+                    <label htmlFor={`permission-${permission.key}`} className="text-sm font-semibold">{permission.label}</label>
+                    <p className="text-xs text-ink-soft">{permission.description}</p>
                   </div>
                   <select
                     id={`permission-${permission.key}`}
                     value={permissions[permission.key]}
                     onChange={(event) => setPermissions(changePermission(permissions, permission.key, event.target.value))}
-                    className={`w-40 shrink-0 p-2 border rounded-xl text-xs font-bold ${permissions[permission.key] === "none" ? "bg-white border-gray-300 text-gray-500" : "bg-blue-50 border-blue-300 text-blue-800"}`}
+                    className={`field w-44 shrink-0 py-2 ${permissions[permission.key] === "none" ? "font-normal text-ink-soft" : "font-semibold"}`}
                   >
                     {permission.levels.map((level) => (
                       <option key={level} value={level}>{getLevelLabel(permission, level)}</option>
@@ -66,8 +63,8 @@ function RoleForm({ role, onSave, onCancel, isBusy }) {
         </div>
       </div>
       <div className="flex gap-3">
-        <button type="submit" disabled={isBusy} className={primaryButtonClass}>{role ? "Save Role" : "Create Role"}</button>
-        <button type="button" onClick={onCancel} className={grayButtonClass}>Cancel</button>
+        <button type="submit" disabled={isBusy} className="pill-dark">{role ? "Save Role" : "Create Role"}</button>
+        <button type="button" onClick={onCancel} className="pill-light">Cancel</button>
       </div>
     </form>
   )
@@ -86,12 +83,12 @@ function AddUserForm({ roleId, onAdd, isBusy }) {
   }
 
   return (
-    <form onSubmit={handleSubmit} className="p-4 bg-slate-50 border border-gray-200 rounded-2xl">
+    <form onSubmit={handleSubmit} className="tile p-5">
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
         <TextField id="newUserName" label="Username" value={username} onChange={setUsername} required />
         <TextField id="newUserPassword" label="First Password" value={password} onChange={setPassword} hint="At least 6 characters. They choose their own at first login." required />
       </div>
-      <button type="submit" disabled={isBusy} className={`${primaryButtonClass} mt-4`}>Add User</button>
+      <button type="submit" disabled={isBusy} className="pill-dark mt-4">Add User</button>
     </form>
   )
 }
@@ -109,14 +106,14 @@ function UserRow({ user, roles, isSelf, actions, isBusy }) {
   }
 
   return (
-    <li className="p-4 border-b border-gray-100 last:border-0">
+    <li className="border-b border-ink/10 px-5 py-3.5 last:border-0">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2">
-          <span className={`text-sm font-bold ${user.isActive ? "text-gray-900" : "text-gray-400 line-through"}`}>{user.username}</span>
-          {isSelf && <span className="px-2 py-0.5 bg-blue-100 text-blue-800 text-[10px] font-extrabold uppercase rounded-md">You</span>}
-          {!user.isActive && <span className="px-2 py-0.5 bg-red-100 text-red-700 text-[10px] font-extrabold uppercase rounded-md">Turned off</span>}
+          <span className={`text-sm font-semibold ${user.isActive ? "" : "text-ink-soft line-through"}`}>{user.username}</span>
+          {isSelf && <span className="badge">You</span>}
+          {!user.isActive && <span className="badge-red">Turned off</span>}
           {user.isActive && user.mustChangePassword && (
-            <span className="px-2 py-0.5 bg-amber-100 text-amber-800 text-[10px] font-extrabold uppercase rounded-md">Must set new password</span>
+            <span className="badge-amber">Must set new password</span>
           )}
         </div>
         {!isSelf && (
@@ -126,26 +123,26 @@ function UserRow({ user, roles, isSelf, actions, isBusy }) {
               value={user.roleId}
               disabled={isBusy}
               onChange={(event) => actions.update({ _id: user._id, roleId: event.target.value }, `${user.username} was moved`)}
-              className="p-1.5 bg-white border border-gray-300 rounded-xl text-xs font-bold text-gray-700"
+              className="field w-auto py-1.5 text-xs font-semibold"
             >
               {roles.map((role) => <option key={role._id} value={role._id}>{role.name}</option>)}
             </select>
-            <button type="button" className={grayButtonClass} onClick={() => setOpenPanel(openPanel === "password" ? null : "password")}>Reset Password</button>
+            <button type="button" className="chip" onClick={() => setOpenPanel(openPanel === "password" ? null : "password")}>Reset Password</button>
             <button
               type="button"
               disabled={isBusy}
-              className={grayButtonClass}
+              className="chip"
               onClick={() => actions.update({ _id: user._id, isActive: !user.isActive }, `${user.username} was turned ${user.isActive ? "off" : "on"}`)}
             >
               {user.isActive ? "Turn Off" : "Turn On"}
             </button>
             {openPanel === "delete" ? (
               <>
-                <button type="button" disabled={isBusy} className={`${smallButtonClass} bg-red-600 hover:bg-red-700 text-white`} onClick={() => actions.remove(user)}>Yes, delete user</button>
-                <button type="button" className={grayButtonClass} onClick={() => setOpenPanel(null)}>Keep</button>
+                <button type="button" disabled={isBusy} className="chip-danger" onClick={() => actions.remove(user)}>Yes, delete user</button>
+                <button type="button" className="chip" onClick={() => setOpenPanel(null)}>Keep</button>
               </>
             ) : (
-              <button type="button" className={redButtonClass} onClick={() => setOpenPanel("delete")}>Delete</button>
+              <button type="button" className="chip-red" onClick={() => setOpenPanel("delete")}>Delete</button>
             )}
           </div>
         )}
@@ -155,7 +152,7 @@ function UserRow({ user, roles, isSelf, actions, isBusy }) {
           <div className="flex-1">
             <TextField id={`reset-${user._id}`} label="Temporary Password" value={password} onChange={setPassword} autoFocus required />
           </div>
-          <button type="submit" disabled={isBusy} className={primaryButtonClass}>Reset</button>
+          <button type="submit" disabled={isBusy} className="pill-dark">Reset</button>
         </form>
       )}
     </li>
@@ -169,14 +166,14 @@ function RoleDetails({ role, roles, ownUserId, userActions, onEdit, onDelete, is
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h3 className="text-base font-extrabold text-gray-900">{role.name}</h3>
+        <h3 className="text-lg font-semibold tracking-tight">{role.name}</h3>
         {!role.isBuiltIn && (
           <div className="flex gap-2">
-            <button type="button" onClick={onEdit} className={grayButtonClass}>Edit Role</button>
+            <button type="button" onClick={onEdit} className="chip">Edit Role</button>
             {confirmingDelete ? (
               <>
-                <button type="button" disabled={isBusy} onClick={onDelete} className={`${smallButtonClass} bg-red-600 hover:bg-red-700 text-white`}>Yes, delete role</button>
-                <button type="button" onClick={() => setConfirmingDelete(false)} className={grayButtonClass}>Keep</button>
+                <button type="button" disabled={isBusy} onClick={onDelete} className="chip-danger">Yes, delete role</button>
+                <button type="button" onClick={() => setConfirmingDelete(false)} className="chip">Keep</button>
               </>
             ) : (
               <button
@@ -184,7 +181,7 @@ function RoleDetails({ role, roles, ownUserId, userActions, onEdit, onDelete, is
                 disabled={role.users.length > 0}
                 title={role.users.length > 0 ? "Move or delete its users first" : undefined}
                 onClick={() => setConfirmingDelete(true)}
-                className={redButtonClass}
+                className="chip-red"
               >
                 Delete Role
               </button>
@@ -194,11 +191,11 @@ function RoleDetails({ role, roles, ownUserId, userActions, onEdit, onDelete, is
       </div>
 
       {role.isBuiltIn ? (
-        <p className="text-sm text-gray-600">Full access to everything, including roles and users. This role cannot be changed.</p>
+        <p className="text-sm text-ink-soft">Full access to everything, including roles and users. This role cannot be changed.</p>
       ) : (
         <div className="flex flex-wrap gap-2">
           {allowed.map((permission) => (
-            <span key={permission.key} className="px-2.5 py-1 bg-blue-50 border border-blue-200 text-blue-800 rounded-lg text-xs font-semibold">
+            <span key={permission.key} className="badge font-normal">
               {permission.label}: <strong>{getLevelLabel(permission, role.permissions[permission.key])}</strong>
             </span>
           ))}
@@ -206,9 +203,9 @@ function RoleDetails({ role, roles, ownUserId, userActions, onEdit, onDelete, is
       )}
 
       <div>
-        <h4 className="text-xs font-bold uppercase tracking-wider text-gray-700 mb-3">Users ({role.users.length})</h4>
+        <h4 className="mb-3 font-semibold">Users ({role.users.length})</h4>
         {role.users.length > 0 && (
-          <ul className="border border-gray-200 rounded-2xl mb-4">
+          <ul className="tile mb-4 p-0">
             {role.users.map((user) => (
               <UserRow key={user._id} user={user} roles={roles} isSelf={user._id === ownUserId} actions={userActions} isBusy={isBusy} />
             ))}
@@ -279,15 +276,12 @@ export default function RoleManager() {
 
   return (
     <div>
-      <div className="mb-6 pb-4 border-b border-gray-100 flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h2 className="text-lg font-extrabold text-gray-900">Manage Roles</h2>
-          <p className="text-xs text-gray-500 mt-1">Create roles, choose what they can do, and add users to them</p>
-        </div>
-        <button type="button" onClick={() => setFormMode("add")} className={primaryButtonClass}>Add New Role</button>
+      <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
+        <SectionTitle className="" title="Manage Roles" subtitle="Create roles, choose what they can do, and add users to them" />
+        <button type="button" onClick={() => setFormMode("add")} className="pill-dark">Add New Role</button>
       </div>
       <div className="flex flex-col lg:flex-row gap-6">
-        <ul className="lg:w-56 shrink-0 space-y-1.5">
+        <ul className="shrink-0 space-y-1 lg:w-56">
           {roles.map((role) => (
             <li key={role._id}>
               <button
@@ -296,10 +290,10 @@ export default function RoleManager() {
                   setSelectedId(role._id)
                   setFormMode(null)
                 }}
-                className={`w-full flex justify-between items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-bold text-left transition-colors ${role._id === selectedId && formMode !== "add" ? "bg-blue-600 text-white" : "bg-slate-50 hover:bg-slate-100 text-gray-700"}`}
+                className={`w-full flex justify-between items-center gap-2 rounded-full px-4 py-2.5 text-left text-sm font-semibold transition-colors ${role._id === selectedId && formMode !== "add" ? "bg-main text-on-main" : "hover:bg-surface/70"}`}
               >
                 <span className="truncate">{role.name}</span>
-                <span className="text-xs opacity-75">{role.users.length}</span>
+                <span className="text-xs tabular-nums opacity-80">{role.users.length}</span>
               </button>
             </li>
           ))}

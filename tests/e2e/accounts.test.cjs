@@ -1,7 +1,7 @@
 // Login, first passwords, roles, users, profile and the lock screen
 const { test, before, after, afterEach } = require("node:test")
 const assert = require("node:assert/strict")
-const { ADMIN, TECH_ADMIN, openApp, addSampleRecords, keepScreenshot } = require("./app.cjs")
+const { ADMIN, TECH_ADMIN, openApp, addSampleRecords, keepScreenshot, eventually } = require("./app.cjs")
 
 let app
 let page
@@ -28,6 +28,11 @@ const chooseFromAccount = async (item) => {
   await page.getByLabel("Your account").click()
   await page.getByText(item, { exact: true }).click()
 }
+
+test("the login page shows the name of the business", async () => {
+  await page.getByRole("heading", { name: "Offline Billing" }).waitFor() // before one is entered
+  assert.equal(await app.call("getCompanyName"), "")
+})
 
 test("a wrong password is refused", async () => {
   await enterLogin(ADMIN.username, "nope")
@@ -87,6 +92,27 @@ test("the user logs in, sees only their pages and changes their own name", async
   await chooseFromAccount("Log Out")
   await enterLogin("Ali Raza", "own-secret")
   await page.getByLabel("Your account").waitFor()
+  await chooseFromAccount("Log Out")
+})
+
+test("each user gets their own theme when they log in", async () => {
+  const isDark = () => page.evaluate(() => matchMedia("(prefers-color-scheme: dark)").matches)
+  const expectDark = (expected) => eventually(async () => assert.equal(await isDark(), expected))
+  await enterLogin("Ali Raza", "own-secret")
+  await chooseFromAccount("My Profile")
+  await expectDark(false)
+  await app.button("Dark").click()
+  await expectDark(true)
+  assert.equal(await app.button("Dark").getAttribute("aria-pressed"), "true")
+  await chooseFromAccount("Log Out")
+  await enterLogin(ADMIN.username, ADMIN.password)
+  await page.getByLabel("Your account").waitFor()
+  await expectDark(false)
+  await chooseFromAccount("Log Out")
+  await enterLogin("Ali Raza", "own-secret")
+  await page.getByLabel("Your account").waitFor()
+  await expectDark(true)
+  await assert.rejects(app.call("setOwnTheme", "pink"), /light or the dark/)
   await chooseFromAccount("Log Out")
 })
 

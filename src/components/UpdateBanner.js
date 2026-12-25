@@ -14,8 +14,8 @@ export default function UpdateBanner({ update, install }) {
   if (!update) return null
 
   return (
-    <div className="mb-4 bg-emerald-600 text-white px-4 py-3 rounded-2xl shadow-lg flex items-center justify-between animate-fadeIn">
-      <div className="flex items-center gap-2 font-bold text-sm">
+    <div className="mx-auto mb-4 flex max-w-[1400px] items-center justify-between gap-3 rounded-2xl bg-accent-deep py-2.5 pl-4 pr-2.5 text-on-main appear">
+      <div className="flex items-center gap-2 text-sm font-semibold">
         <Icon name="update" className="w-5 h-5" />
         <span>{describeUpdate(update)}</span>
       </div>
@@ -23,7 +23,7 @@ export default function UpdateBanner({ update, install }) {
         <button
           onClick={install}
           disabled={update.installing}
-          className="bg-white text-emerald-800 hover:bg-emerald-50 disabled:opacity-60 px-4 py-1.5 rounded-xl font-extrabold text-xs shadow transition-all"
+          className="pill-light px-4 py-1.5"
         >
           {update.installing ? "Restarting..." : "Install & Restart"}
         </button>

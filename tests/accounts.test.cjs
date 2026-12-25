@@ -81,7 +81,7 @@ test("opening the database again keeps users and passwords", () => {
 
 test("nothing but the login works without logging in", () => {
   const open = Object.keys(ACCESS_RULES).filter(isAllowed)
-  assert.deepEqual(open.sort(), ["get-app-config", "get-session", "login", "logout", "unlock-session"])
+  assert.deepEqual(open.sort(), ["get-app-config", "get-company-name", "get-session", "login", "logout", "unlock-session"])
   logInAsAdmin()
   accounts.logout()
   assert.equal(isAllowed("get-bills"), false)
@@ -97,6 +97,25 @@ test("a role can do exactly what it was given", () => {
     assert.equal(isAllowed(channel), false, channel)
   }
   assert.equal(accounts.can("profit", "read"), false)
+})
+
+test("every user has their own theme, and the login page keeps the last one", () => {
+  assert.equal(accounts.getLastTheme(), "light")
+  logInWithRole({ bills: "read" })
+  assert.equal(accounts.getSession().theme, "light")
+  assert.equal(accounts.setOwnTheme("dark").theme, "dark")
+  assert.throws(() => accounts.setOwnTheme("pink"), /light or the dark/)
+  accounts.login({ username: "admin", password: "admin-secret" })
+  assert.deepEqual([accounts.getSession().theme, accounts.getLastTheme()], ["light", "light"])
+  accounts.login({ username: "Ali", password: "own-pass" })
+  accounts.logout()
+  assert.equal(accounts.getLastTheme(), "dark")
+})
+
+test("users of a database from before the themes get the light one", () => {
+  db.exec("ALTER TABLE users DROP COLUMN theme")
+  accounts = createAccounts(db)
+  assert.equal(accounts.login({ username: "admin", password: "admin" }).theme, "light")
 })
 
 test("a role with full access still cannot manage roles and users", () => {

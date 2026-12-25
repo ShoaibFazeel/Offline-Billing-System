@@ -1,14 +1,13 @@
 import { useEffect, useId, useState } from "react"
 
-const inputClass = "w-full px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+const inputClass = "field px-3 py-1.5"
 
-export const panelButtonClass =
-  "px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed"
+export const panelButtonClass = "pill-light whitespace-normal rounded-2xl px-3.5 py-1.5 leading-snug"
 
 export function Section({ title, children }) {
   return (
-    <section className="space-y-3 border-b border-slate-200 pb-5 mb-5 last:border-0 last:mb-0">
-      <h3 className="text-sm font-bold text-slate-900">{title}</h3>
+    <section className="space-y-3 border-b border-ink/10 pb-5 mb-5 last:border-0 last:mb-0">
+      <h3 className="text-sm font-semibold">{title}</h3>
       {children}
     </section>
   )
@@ -19,9 +18,9 @@ function Field({ label, hint, children }) {
   const id = useId()
   return (
     <div>
-      <label htmlFor={id} className="block text-xs font-medium text-slate-600 mb-1">{label}</label>
+      <label htmlFor={id} className="block text-xs font-medium text-ink-soft mb-1">{label}</label>
       {children(id)}
-      {hint && <p className="text-xs text-slate-500 mt-1">{hint}</p>}
+      {hint && <p className="text-xs text-ink-soft mt-1">{hint}</p>}
     </div>
   )
 }
@@ -80,11 +79,11 @@ export function SelectField({ label, hint, value, onChange, options }) {
 
 export function CheckField({ label, hint, checked, onChange }) {
   return (
-    <label className="flex items-start gap-2 text-sm text-slate-700">
+    <label className="flex items-start gap-2 text-sm">
       <input type="checkbox" className="mt-0.5 h-4 w-4" checked={checked} onChange={(event) => onChange(event.target.checked)} />
       <span>
         {label}
-        {hint && <span className="block text-xs text-slate-500">{hint}</span>}
+        {hint && <span className="block text-xs text-ink-soft">{hint}</span>}
       </span>
     </label>
   )
@@ -93,7 +92,7 @@ export function CheckField({ label, hint, checked, onChange }) {
 export function ColorField({ label, value, onChange }) {
   return (
     <Field label={label}>
-      {(id) => <input id={id} type="color" className="h-9 w-full border border-slate-300 rounded-lg bg-white p-1" value={value} onChange={(event) => onChange(event.target.value)} />}
+      {(id) => <input id={id} type="color" className="h-9 w-full cursor-pointer rounded-xl border border-line bg-surface p-1" value={value} onChange={(event) => onChange(event.target.value)} />}
     </Field>
   )
 }

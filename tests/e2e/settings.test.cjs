@@ -55,11 +55,13 @@ test("a full backup survives clearing everything", async () => {
 
   await openTab("Database")
   await app.button("Clear All Data").click()
+  await app.answer(true)
   await page.getByText("All data has been deleted").waitFor()
   assert.deepEqual(await app.call("getBills"), [])
 
   await openTab("Backup & Restore")
   await app.chooseFile(() => app.button("Import All Data").click(), file)
+  await app.answer(true)
   await page.getByText("All data imported successfully").waitFor()
   assert.deepEqual(await app.call("exportData", "all"), before)
 })
@@ -72,18 +74,16 @@ test("a wrong file changes nothing, and saying no changes nothing", async () => 
     return file
   }
   await app.chooseFile(() => app.button("Import Products").click(), write("clients.json", '[{"clientName":"A"}]'))
+  await app.answer(true)
   await page.getByText("does not contain products").waitFor()
   await app.chooseFile(() => app.button("Import Products").click(), write("broken.json", "{"))
   await page.getByText("This is not a backup file").waitFor()
 
-  app.state.acceptDialogs = false
-  const asked = app.dialogs.length
   await app.chooseFile(() => app.button("Import Products").click(), write("products.json", '[{"productName":"Only one"}]'))
-  await eventually(() => assert.equal(app.dialogs.length, asked + 1))
+  assert.equal(await app.answer(false), "Import products?")
   await openTab("Database")
   await app.button("Clear Products").click()
-  await eventually(() => assert.equal(app.dialogs.length, asked + 2))
-  app.state.acceptDialogs = true
+  assert.equal(await app.answer(false), "Delete all products?")
   assert.deepEqual(await app.call("getProducts"), products)
 })
 
@@ -93,6 +93,7 @@ test("each clear button deletes only its records, after saving a backup", async 
     const backups = countBackups()
     assert.ok((await app.call(method)).length > 0, name)
     await app.button(name).click()
+    await app.answer(true)
     await eventually(async () => assert.deepEqual(await app.call(method), [], name))
     assert.equal(countBackups(), backups + 1, name)
   }

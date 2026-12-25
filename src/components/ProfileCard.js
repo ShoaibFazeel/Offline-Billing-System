@@ -4,7 +4,7 @@ import { useSession } from "../hooks/useSession"
 import { confirmLeaving } from "../hooks/useUnsavedChanges"
 import { hasSettingsAccess } from "../services/access"
 
-const itemClass = "block w-full text-left px-4 py-2.5 text-xs font-bold text-slate-200 hover:bg-slate-700 hover:text-white transition-colors"
+const itemClass = "block w-full rounded-xl px-3 py-2 text-left text-sm font-medium transition-colors hover:bg-ink/5"
 
 /** Bottom of the menu: who is logged in, with their profile, the settings and logout */
 export default function ProfileCard({ sidebarOpen }) {
@@ -28,12 +28,12 @@ export default function ProfileCard({ sidebarOpen }) {
   const close = () => setIsOpen(false)
 
   return (
-    <div ref={containerRef} className="relative p-3 border-t border-slate-800">
+    <div ref={containerRef} className="p-3">
       {isOpen && (
-        <div className="absolute bottom-full left-3 mb-1 w-56 bg-slate-800 border border-slate-700 rounded-xl shadow-2xl overflow-hidden">
+        <div className="menu bottom-full left-3 !w-52 origin-bottom-left">
           <Link to="/profile" onClick={close} className={itemClass}>My Profile</Link>
           {hasSettingsAccess(session, can) && <Link to="/settings" onClick={close} className={itemClass}>Settings</Link>}
-          <button type="button" onClick={() => confirmLeaving() && logout()} className={`${itemClass} border-t border-slate-700`}>Log Out</button>
+          <button type="button" onClick={async () => (await confirmLeaving()) && logout()} className={itemClass}>Log Out</button>
         </div>
       )}
       <button
@@ -42,17 +42,15 @@ export default function ProfileCard({ sidebarOpen }) {
         aria-expanded={isOpen}
         aria-label="Your account"
         title={`${session.username} (${session.roleName})`}
-        className={`w-full flex items-center gap-3 p-2 rounded-xl bg-slate-800/60 hover:bg-slate-800 transition-colors ${sidebarOpen ? "" : "justify-center"}`}
+        className={"flex w-full items-center gap-3 overflow-hidden rounded-full bg-surface/50 p-2 transition-colors hover:bg-surface/80"}
       >
-        <span className="w-9 h-9 shrink-0 rounded-full bg-gradient-to-tr from-blue-600 to-indigo-500 flex items-center justify-center font-black text-white uppercase">
+        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-main font-semibold uppercase text-on-main">
           {session.username[0]}
         </span>
-        {sidebarOpen && (
-          <span className="min-w-0 text-left leading-tight">
-            <span className="block text-sm font-bold text-white truncate">{session.username}</span>
-            <span className="block text-[11px] font-semibold text-slate-400 truncate">{session.roleName}</span>
-          </span>
-        )}
+        <span className={`menu-label min-w-0 text-left leading-tight ${sidebarOpen ? "" : "opacity-0"}`}>
+          <span className="block truncate text-sm font-semibold">{session.username}</span>
+          <span className="block truncate text-xs text-ink-soft">{session.roleName}</span>
+        </span>
       </button>
     </div>
   )

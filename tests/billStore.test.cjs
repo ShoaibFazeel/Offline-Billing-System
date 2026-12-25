@@ -71,6 +71,23 @@ test("cancelled bills stay in the history but not in totals, reports or the dash
   assert.equal(store.getDashboardStats().recentBills.length, 1)
 })
 
+test("the sales summary has the last 7 days, without cancelled bills", () => {
+  const sell = (billDate, quantity) => store.addBills([bill({ billDate, items: [item({ quantity })] })])[0]
+  sell("2026-12-18", 1) // a day too early
+  sell("2026-12-19", 1)
+  sell("2026-12-25", 2)
+  sell("2026-12-25", 0.5)
+  store.cancelBill(sell("2026-12-25", 1)._id)
+  sell("2026-12-26", 1) // tomorrow
+
+  const days = store.getSalesSummary("2026-12-25")
+  assert.equal(days.length, 7)
+  assert.deepEqual(days[0], { date: "2026-12-19", bills: 1, total: 100 })
+  assert.deepEqual(days[1], { date: "2026-12-20", bills: 0, total: 0 })
+  assert.deepEqual(days[6], { date: "2026-12-25", bills: 2, total: 250 })
+  assert.throws(() => store.getSalesSummary("2026-13-01"), /not valid/)
+})
+
 test("a client's last price ignores cancelled bills", () => {
   store.addBills([bill({ billDate: "2026-12-01", items: [item({ rate: 90 })] })])
   const [wrong] = store.addBills([bill({ items: [item({ rate: 5 })] })])

@@ -2,14 +2,287 @@
 @tailwind components;
 @tailwind utilities;
 
-body {
-  margin: 0;
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Roboto", "Oxygen", "Ubuntu", "Cantarell", "Fira Sans",
-    "Droid Sans", "Helvetica Neue", sans-serif;
-  -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
+/* One file holds every weight */
+@font-face {
+  font-family: "Figtree";
+  font-weight: 400 700;
+  src: url("./assets/fonts/figtree-latin-ext.woff2") format("woff2");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+1E00-1E9F, U+1EF2-1EFF, U+20A0-20AB, U+20AD-20C4;
+}
+@font-face {
+  font-family: "Figtree";
+  font-weight: 400 700;
+  src: url("./assets/fonts/figtree-latin.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+20AC, U+2122, U+2212, U+2215;
 }
 
-code {
-  font-family: source-code-pro, Menlo, Monaco, Consolas, "Courier New", monospace;
+/* The colors of both themes, as "red green blue" so that Tailwind can add transparency. The backend chooses the
+   theme of the logged-in user (showTheme in main.js), which this media query follows. */
+:root {
+  color-scheme: light;
+  --ink: 31 26 22;
+  --ink-soft: 84 73 62;
+  --main: 31 26 22;
+  --main-hover: 58 52 46;
+  --on-main: 255 255 255;
+  --surface: 255 255 255;
+  --rim: 255 255 255;
+  --line: 168 155 140;
+  --sand: 239 233 225;
+  --paper: 246 241 234;
+  --panel: 236 229 219;
+  --accent: 15 118 110;
+  --accent-deep: 17 94 89;
+  --accent-light: 42 156 144;
+  --accent-text: 19 78 74;
+  --brand: 15 118 110; /* the large box on the login page */
+  --brand-deep: 19 78 74;
+  --row: 255 255 255 / 0.7; /* the table row under the mouse */
+  --danger-text: 153 27 27;
+  --danger-soft: 254 230 230;
+  --danger-line: 248 180 180;
+  --warn-text: 69 26 3;
+  --warn-soft: 248 224 150;
+  --toast: 31 26 22;
+  --shadow: 42 33 25;
+  --room: #b3a391 url("./assets/room.svg") center / cover no-repeat;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --ink: 245 239 232;
+    --ink-soft: 184 172 160;
+    --main: 217 151 95;
+    --main-hover: 230 172 122;
+    --on-main: 26 18 11;
+    --surface: 54 47 41;
+    --rim: 92 79 67;
+    --line: 122 107 93;
+    --sand: 72 62 53;
+    --paper: 32 28 25;
+    --panel: 24 21 19;
+    --accent: 217 151 95;
+    --accent-deep: 196 128 74;
+    --accent-light: 240 190 146;
+    --accent-text: 238 185 138;
+    --brand: 112 74 46;
+    --brand-deep: 46 32 23;
+    --row: 245 239 232 / 0.08;
+    --danger-text: 252 165 165;
+    --danger-soft: 72 32 29;
+    --danger-line: 128 54 49;
+    --warn-text: 252 211 138;
+    --warn-soft: 78 57 22;
+    --toast: 66 57 49;
+    --shadow: 0 0 0;
+    --room: radial-gradient(60% 70% at 85% 0%, #5a3d27, transparent), radial-gradient(50% 60% at 10% 100%, #3d2b1e, transparent), #12100e;
+  }
+}
+
+@layer base {
+  body {
+    @apply m-0 font-sans text-ink antialiased;
+  }
+  ::selection {
+    @apply bg-accent text-on-main;
+  }
+  :focus-visible {
+    @apply outline outline-2 outline-offset-2 outline-accent;
+  }
+  input[type="checkbox"],
+  input[type="radio"] {
+    accent-color: rgb(var(--accent));
+  }
+  ::-webkit-scrollbar {
+    width: 12px;
+    height: 12px;
+  }
+  /* The transparent border keeps the bar away from the edge */
+  ::-webkit-scrollbar-thumb {
+    border: 3px solid transparent;
+    border-radius: 9999px;
+    background: rgb(var(--ink) / 0.28) content-box;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background-color: rgb(var(--ink) / 0.45);
+  }
+}
+
+@keyframes appear {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(12px) scale(0.98);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before {
+    animation-duration: 1ms !important;
+    transition-duration: 1ms !important;
+  }
+}
+
+/* The look of the app: frosted glass in front of a blurred room. DESIGN.md explains it. */
+@layer components {
+  .room {
+    background: var(--room);
+  }
+
+  /* The picture of the room is blurred already. A backdrop-filter here would blur it again for every frame while
+     the menu moves, which is what makes that stutter. */
+  .glass {
+    @apply relative rounded-[28px] shadow-[0_24px_60px_-20px_rgb(var(--shadow)/0.45)];
+  }
+  .glass::before {
+    @apply absolute inset-0 border border-rim/50;
+    content: "";
+    border-radius: inherit;
+    background: rgb(var(--panel) / 0.84);
+  }
+  .glass > * {
+    @apply relative;
+  }
+  /* The bar ends before the round corners of the panel */
+  .panel-scroll::-webkit-scrollbar-track {
+    margin-block: 26px;
+  }
+  /* The name beside an icon of the side menu, which fades when the menu closes */
+  .menu-label {
+    @apply whitespace-nowrap transition-opacity duration-200;
+  }
+  .appear {
+    animation: appear 220ms ease-out;
+  }
+  .glass-card {
+    @apply rounded-[20px] border border-rim/60 bg-surface/50 p-5;
+  }
+  /* A box inside a card */
+  .tile {
+    @apply rounded-2xl bg-surface/60 px-4 py-3;
+  }
+
+  /* Buttons: one dark one for the main action, light ones for the rest, and chips inside rows */
+  .pill {
+    @apply inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-full px-5 py-2.5 text-sm font-semibold transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-50;
+  }
+  .pill-dark {
+    @apply pill bg-main text-on-main enabled:hover:bg-main-hover;
+  }
+  a.pill-dark:hover {
+    @apply bg-main-hover;
+  }
+  .pill-light {
+    @apply pill bg-surface text-ink ring-1 ring-inset ring-ink/10 enabled:hover:bg-sand;
+  }
+  a.pill-light:hover {
+    @apply bg-sand;
+  }
+  .pill-danger {
+    @apply pill bg-red-700 text-white enabled:hover:bg-red-800;
+  }
+  .chip {
+    @apply inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-full bg-surface px-3.5 py-1.5 text-xs font-semibold text-ink ring-1 ring-inset ring-ink/10 transition-colors duration-150 hover:bg-main hover:text-on-main disabled:cursor-not-allowed disabled:opacity-50;
+  }
+  .chip-red {
+    @apply chip text-danger-text hover:bg-red-700 hover:text-white;
+  }
+  .chip-dark {
+    @apply chip bg-main text-on-main hover:bg-main-hover;
+  }
+  .chip-danger {
+    @apply chip bg-red-700 text-white hover:bg-red-800;
+  }
+  .icon-button {
+    @apply inline-flex shrink-0 items-center justify-center rounded-full p-2 text-ink-soft transition-colors duration-150 hover:bg-ink/10 hover:text-ink;
+  }
+  .text-link {
+    @apply text-sm font-semibold text-ink underline decoration-ink/30 underline-offset-4 transition-colors hover:decoration-ink;
+  }
+  .key {
+    @apply rounded-md px-1.5 py-0.5 font-sans text-[11px] font-medium opacity-70 ring-1 ring-inset ring-current;
+  }
+
+  .badge {
+    @apply inline-flex items-center gap-1 whitespace-nowrap rounded-full bg-ink/10 px-2.5 py-0.5 text-xs font-semibold text-ink;
+  }
+  .badge-teal {
+    @apply badge bg-accent/15 text-accent-text;
+  }
+  .badge-amber {
+    @apply badge bg-warn-soft text-warn-text;
+  }
+  .badge-red {
+    @apply badge bg-danger-soft text-danger-text;
+  }
+
+  .field {
+    @apply w-full rounded-xl border border-line bg-surface/80 px-3.5 py-2.5 text-sm text-ink transition-colors placeholder:text-ink-soft/80 hover:border-ink-soft focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent disabled:bg-surface/40 disabled:text-ink-soft;
+  }
+  .field-label {
+    @apply mb-1.5 block text-sm font-semibold text-ink;
+  }
+
+  /* The list below a search box */
+  .menu {
+    @apply absolute z-40 w-full overflow-auto rounded-2xl border border-ink/10 bg-paper p-1.5 shadow-[0_18px_40px_-12px_rgb(var(--shadow)/0.45)];
+    animation: appear 140ms ease-out;
+  }
+  .menu-item {
+    @apply cursor-pointer rounded-xl px-3 py-2 text-sm transition-colors hover:bg-ink/5;
+  }
+  .menu-item[data-active="true"] {
+    @apply bg-accent/15;
+  }
+
+  .menu::-webkit-scrollbar-track {
+    margin-block: 12px;
+  }
+  .table-scroll::-webkit-scrollbar-track {
+    margin-inline: 12px;
+  }
+
+  /* A window over the page */
+  .overlay {
+    @apply fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-black/55 p-4;
+    animation: appear 180ms ease-out;
+  }
+  .dialog {
+    @apply w-full rounded-[28px] bg-paper shadow-[0_30px_80px_-20px_rgb(var(--shadow)/0.6)];
+    animation: rise 240ms cubic-bezier(0.2, 0, 0, 1);
+  }
+
+  /* Tables reach a little outside the text of their card, so that a highlighted row has space around its content.
+     Put .table-scroll around a table. */
+  .table-scroll {
+    @apply -mx-3 overflow-x-auto;
+  }
+  .data-table {
+    @apply w-full border-separate border-spacing-0 text-sm;
+  }
+  .data-table th {
+    @apply whitespace-nowrap px-3 pb-2 text-xs font-medium text-ink-soft;
+  }
+  .data-table td {
+    @apply border-t border-ink/10 px-3 py-3 align-middle transition-colors duration-150;
+  }
+  .data-table tbody tr:hover td {
+    @apply border-transparent first:rounded-l-2xl last:rounded-r-2xl;
+    background: rgb(var(--row));
+  }
+  .data-table tbody tr:hover + tr td {
+    @apply border-transparent;
+  }
+  .data-table tbody tr.no-hover:hover td {
+    @apply bg-transparent;
+  }
+
+  /* Diagonal stripes mark what belongs to today */
+  .stripes {
+    background: repeating-linear-gradient(135deg, rgb(var(--accent)) 0 4px, rgb(var(--accent-light)) 4px 8px);
+  }
 }

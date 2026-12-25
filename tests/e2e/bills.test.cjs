@@ -93,17 +93,19 @@ test("changing the client offers the prices that client last paid", async () => 
   await startBill("ali")
   await addItem("syr", 1)
   await page.getByText("PKR 100.00").first().waitFor()
-  const asked = app.dialogs.length
   await app.pick("Search client", "sara")
+  assert.match(await app.answer(true), /^Use the prices of Sara Mart/)
   await page.getByText("PKR 81.00").first().waitFor()
-  assert.equal(app.dialogs.length, asked + 1)
 })
 
 test("leaving a half-made bill asks first", async () => {
-  app.state.acceptDialogs = false
-  const asked = app.dialogs.length
   await page.getByTitle("Clients", { exact: true }).click()
-  await eventually(() => assert.equal(app.dialogs.length, asked + 1))
+  assert.equal(await app.answer(false), "Leave without saving?")
+  await page.getByTitle("Clients", { exact: true }).click()
+  await page.getByRole("alertdialog").waitFor()
+  await page.keyboard.press("Control+s") // must not reach the bill behind the question
+  await page.keyboard.press("Escape")
+  await page.getByRole("alertdialog").waitFor({ state: "detached" })
   assert.match(page.url(), /#\/bill\/new$/)
 
   await app.electron.evaluate(({ app: electronApp }) => {
@@ -113,8 +115,8 @@ test("leaving a half-made bill asks first", async () => {
   await eventually(async () => assert.equal((await app.testLog()).boxes.length, 1))
   assert.equal(await page.locator("tr", { hasText: "Syrup" }).count(), 1, "the bill is still there")
 
-  app.state.acceptDialogs = true
   await page.getByTitle("Clients", { exact: true }).click()
+  await app.answer(true)
   await page.waitForURL(/#\/clients$/)
 })
 
