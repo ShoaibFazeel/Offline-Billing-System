@@ -102,7 +102,7 @@ test("a role can do exactly what it was given", () => {
 test("a role with full access still cannot manage roles and users", () => {
   logInWithRole(FULL_ACCESS)
   const blocked = Object.keys(ACCESS_RULES).filter((channel) => !isAllowed(channel))
-  assert.deepEqual(blocked, Object.keys(ACCESS_RULES).filter((channel) => ACCESS_RULES[channel] === "admin"))
+  assert.deepEqual(blocked, Object.keys(ACCESS_RULES).filter((channel) => ["admin", "techAdmin"].includes(ACCESS_RULES[channel])))
 })
 
 test("changes to a role or user apply to someone who is logged in", () => {
@@ -188,4 +188,17 @@ test("every backend action has an access rule with real permissions", () => {
   for (const rule of Object.values(ACCESS_RULES).filter(Array.isArray)) {
     for (const [key, level] of rule) assert.ok(PERMISSIONS.find((permission) => permission.key === key).levels.includes(level))
   }
+})
+
+test("only Tech Admin can change the bill designs, and everyone can print with them", () => {
+  open()
+  logInAsAdmin()
+  assert.equal(isAllowed("save-print-designs"), false)
+  assert.equal(isAllowed("get-print-designs"), true)
+  accounts.login({ username: "Shoaib", password: "techadmin" })
+  assert.equal(isAllowed("save-print-designs"), false, "not before the first password is changed")
+  accounts.updateOwnAccount({ currentPassword: "techadmin", newPassword: "tech-secret" })
+  assert.equal(isAllowed("save-print-designs"), true)
+  accounts.logout()
+  assert.equal(isAllowed("get-print-designs"), false)
 })

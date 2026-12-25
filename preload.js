@@ -70,6 +70,8 @@ contextBridge.exposeInMainWorld("api", {
   // Settings and Company Info
   getCompanyInfo: () => ipcRenderer.invoke("get-company-info"),
   updateCompanyInfo: (companyInfo) => ipcRenderer.invoke("update-company-info", companyInfo),
+  getPrintDesigns: () => ipcRenderer.invoke("get-print-designs"),
+  savePrintDesigns: (designs) => ipcRenderer.invoke("save-print-designs", designs),
 
   // Database Management
   clearProducts: () => ipcRenderer.invoke("clear-products"),

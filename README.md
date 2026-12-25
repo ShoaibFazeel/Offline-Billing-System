@@ -12,6 +12,7 @@ A desktop app for wholesalers and distributors to manage stock and clients, make
 - **Bill history**: search, view, edit and cancel bills. A cancelled bill stays in the history and its invoice number is never used again
 - **Reports**: daily sales with profit, and sales by item and by company
 - **PDF invoices and reports**: download or print
+- **Bill designer**: change the layout of bills and reports, for normal and thermal printers
 - **Users and roles**: create your own roles, choose what each one can see and change, and give every person their own login
 - **Backup and restore**: save all data to a file and load it again
 - **Automatic updates**: new versions are downloaded from GitHub releases when the computer is online
@@ -29,6 +30,19 @@ The app asks for a login each time it opens. A new installation has an **Admin**
 An admin creates roles under **Settings > Manage Roles**. For each area, such as bills, inventory or reports, the role gets no access, read-only, or read and write. Then add users to the role: they choose their own password at their first login, and again after an admin resets it.
 
 Users change their own username and password under **My Profile**. A backup does not include users and roles, so add them again when you move to another computer.
+
+## Bill design
+
+Tech Admin can change how each PDF looks under **Settings > Bill Design**: the bill and every kind of report. Each has a design for a normal printer and one for a thermal printer, and you choose which of the two is used. They start with a default template, which you can always go back to.
+
+- **Page**: any width and length. Thermal paper can also be continuous, so that the page is as long as the bill.
+- **Things on the page**: texts, values such as the client name, lines, boxes and a logo. Drag them, move them with the arrow keys, and resize them with the mouse or by typing a size.
+- **Where they show**: on the first page only, on every page, or on the last page only.
+- **Item table**: choose the columns, their order, width and heading, and how many rows a page may have at most.
+
+When the totals don't fit under the last item, that item moves to the next page with them, so a page never has only totals.
+
+**Export designs** saves all designs to a file, which you can import on another computer. A backup does not include them.
 
 ## Development
 

@@ -4,6 +4,7 @@
  * - "signedIn": any user, also one who still has to choose a new password
  * - "user": any user
  * - "admin": Tech Admin and Admin
+ * - "techAdmin": Tech Admin only
  * - a list of [permission, level]: a user with at least one of them
  *
  * Bills need clients, products, officers and salesmen to pick from and print, so access to bills or
@@ -66,6 +67,9 @@ const ACCESS_RULES = {
   // Printed on every invoice and shown on the dashboard
   "get-company-info": "user",
   "update-company-info": write("company"),
+  // Every PDF is made with them
+  "get-print-designs": "user",
+  "save-print-designs": "techAdmin",
   "update-app-config": write("application"),
   "check-for-updates": write("application"),
   "install-update": write("application"),

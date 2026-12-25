@@ -3,7 +3,8 @@
 import { useState, useEffect, useMemo } from "react"
 import toast from "react-hot-toast"
 import GeneratePdfButton from "./GeneratePdfButton"
-import { enableUnicodeText } from "../services/pdfUnicode"
+import { createDailyReportData, createSalesReportData } from "../printing/documentData"
+import { createPdf, downloadPdf, openPdf } from "../printing/pdf"
 import SearchBar from "./SearchBar"
 import { calculateBillProfit } from "../services/billItems"
 import HiddenAmount from "./HiddenAmount"
@@ -753,631 +754,59 @@ function Reports() {
     )
   }, [filteredBills, products])
 
-  // Helper function to draw wrapped text
-  const drawWrappedText = (page, text, x, y, maxWidth, font, fontSize, color, lineHeightMultiplier = 1.2) => {
-    const words = String(text || "").split(" ")
-    let line = ""
-    let lineY = y
-    const lineHeight = fontSize * lineHeightMultiplier
-    for (const word of words) {
-      const testLine = line + (line ? " " : "") + word
-      const testWidth = font.widthOfTextAtSize(testLine, fontSize)
-      if (testWidth > maxWidth && line !== "") {
-        page.drawText(line, { x, y: lineY, size: fontSize, font, color })
-        line = word
-        lineY -= lineHeight
-      } else {
-        line = testLine
-      }
+  // ─────────────────────────────────────────────────────────────────
+  // PDF
+  // ─────────────────────────────────────────────────────────────────
+  /** The report on screen as a PDF, or null when something still has to be chosen */
+  const createReportPdf = async () => {
+    if (reportType === "company" && !isCompanyReportSelectionValid()) {
+      toast.error("Please select a company first")
+      return null
     }
-    if (line) {
-      page.drawText(line, { x, y: lineY, size: fontSize, font, color })
+    if (reportType === "item" && !selectedProductObj) {
+      toast.error("Please select a product first")
+      return null
     }
-    return lineY - lineHeight
-  }
+    if (reportType === "itemCompany" && !selectedItemName) {
+      toast.error("Please select an item first")
+      return null
+    }
 
-  // ─────────────────────────────────────────────────────────────────
-  // PDF GENERATION: DAILY SALE REPORT
-  // ─────────────────────────────────────────────────────────────────
-  const generateReportPdfBytes = async () => {
     const companyInfo = await window.api.getCompanyInfo()
-    const { PDFDocument, rgb, StandardFonts } = await import("pdf-lib")
-    const pdfDoc = await PDFDocument.create()
-    enableUnicodeText(pdfDoc)
-
-    const pageWidth = 410
-    const pageHeight = 595.3
-    const margin = 20
-    const left = margin
-    const right = pageWidth - margin
-
-    let page = pdfDoc.addPage([pageWidth, pageHeight])
-    let y = pageHeight - margin
-
-    const font = await pdfDoc.embedFont(StandardFonts.Helvetica)
-    const bold = await pdfDoc.embedFont(StandardFonts.HelveticaBold)
-    const italic = await pdfDoc.embedFont(StandardFonts.TimesRomanItalic)
-    const boldItalic = await pdfDoc.embedFont(StandardFonts.TimesRomanBoldItalic)
-
-    const companyName = (companyInfo.companyName || "Company Name").replace(/[\r\n]+/g, " ")
-    const companyAddress = (companyInfo.companyAddress || "Address").replace(/[\r\n]+/g, " ")
-    const ownerInfo = `Owner: ${companyInfo.ownerName || ""} ${companyInfo.ownerPhone || "Phone"}`.replace(/[\r\n]+/g, " ")
-
-    const nameSize = 14
-    const nameWidth = bold.widthOfTextAtSize(companyName, nameSize)
-    page.drawText(companyName, { x: (pageWidth - nameWidth) / 2, y, size: nameSize, font: bold })
-    y -= 15
-
-    const addrSize = 8
-    const addrWidth = bold.widthOfTextAtSize(companyAddress, addrSize)
-    page.drawText(companyAddress, { x: (pageWidth - addrWidth) / 2, y, size: addrSize, font: bold })
-    y -= 12
-
-    const ownerSize = 8
-    const ownerWidth = bold.widthOfTextAtSize(ownerInfo, ownerSize)
-    const ownerX = (pageWidth - ownerWidth) / 2
-    page.drawText(ownerInfo, { x: ownerX, y, size: ownerSize, font: bold })
-    y -= 2
-    page.drawLine({ start: { x: left, y }, end: { x: right, y }, thickness: 1, color: rgb(0, 0, 0) })
-    y -= 2
-
-    page.drawLine({ start: { x: left, y }, end: { x: right, y }, thickness: 1, color: rgb(0, 0, 0) })
-    y -= 15
-
-    const reportTitle = reportType === "company" ? "Company Item Report" : "Daily Sale Report"
-    const titleWidth = bold.widthOfTextAtSize(reportTitle, 12)
-    page.drawText(reportTitle, { x: (pageWidth - titleWidth) / 2, y, size: 12, font: bold })
-    y -= 15
-
-    const fromDateStr = dateFilter.from ? configService.formatDate(dateFilter.from) : "All"
-    const toDateStr = dateFilter.to ? configService.formatDate(dateFilter.to) : "All"
-    const dateRangeText = `Period: ${fromDateStr} to ${toDateStr}`
-    page.drawText(dateRangeText, { x: left, y, size: 8, font: italic })
-    y -= 12
+    if (reportType === "daily") {
+      const groups = groupedBills.map((group) => ({
+        ...group,
+        bills: group.bills.map((bill) => ({
+          ...bill,
+          clientName: bill.clientName || getClientName(bill.clientId),
+          clientAddress: bill.clientAddress || getClient(bill.clientId)?.clientAddress,
+        })),
+      }))
+      return createPdf("dailyReport", createDailyReportData({ groups, companyInfo, dateFilter }))
+    }
+    if (reportType === "item") {
+      const details = {
+        productName: selectedProductObj.productName || "N/A",
+        productCompany: selectedProductObj.companyName || "N/A",
+        packing: selectedProductObj.containerSize,
+      }
+      return createPdf("itemReport", createSalesReportData({ sales: itemReportData, details, companyInfo, dateFilter }))
+    }
     if (reportType === "company") {
-      page.drawText(`Item Company: ${companyReportFilter}`, { x: left, y, size: 8, font: italic })
-      y -= 12
+      const details = { itemName: "All Items", itemCompany: companyReportFilter }
+      return createPdf("companyReport", createSalesReportData({ sales: companyReportData, details, companyInfo, dateFilter }))
     }
-
-    const col = {
-      invoiceNo: left,
-      partyName: left + 60,
-      address: left + 200,
-      amount: left + 300,
-      amountRight: right,
-    }
-
-    const drawTableHead = (currentPage, currentY) => {
-      currentPage.drawLine({
-        start: { x: left, y: currentY + 10 },
-        end: { x: right, y: currentY + 10 },
-        thickness: 1,
-        color: rgb(0, 0, 0),
-      })
-      currentPage.drawText("Invoice No.", { x: col.invoiceNo, y: currentY, size: 8, font: boldItalic })
-      currentPage.drawText("Party Name", { x: col.partyName, y: currentY, size: 8, font: boldItalic })
-      currentPage.drawText("Address", { x: col.address, y: currentY, size: 8, font: boldItalic })
-      const amountHeader = "Amount"
-      const amountHeaderWidth = boldItalic.widthOfTextAtSize(amountHeader, 8)
-      currentPage.drawText(amountHeader, { x: col.amountRight - amountHeaderWidth, y: currentY, size: 8, font: boldItalic })
-      currentPage.drawLine({
-        start: { x: left, y: currentY - 5 },
-        end: { x: right, y: currentY - 5 },
-        thickness: 1,
-        color: rgb(0, 0, 0),
-      })
-      return currentY - 15
-    }
-
-    y = drawTableHead(page, y)
-
-    let totalAmount = 0
-    let totalInvoices = 0
-
-    for (const group of groupedBills) {
-      if (y < 80) {
-        page = pdfDoc.addPage([pageWidth, pageHeight])
-        y = pageHeight - margin - 20
-        y = drawTableHead(page, y)
-      }
-
-      page.drawText(group.groupName, { x: left, y, size: 9, font: bold })
-      y -= 12
-      let groupTotal = 0
-      const groupInvoiceCount = group.bills.length
-
-      for (const bill of group.bills) {
-        if (y < 60) {
-          page = pdfDoc.addPage([pageWidth, pageHeight])
-          y = pageHeight - margin - 20
-          y = drawTableHead(page, y)
-        }
-
-        const inv = String(bill.billId || bill._id).substring(0, 10)
-        page.drawText(`#${inv}`, { x: col.invoiceNo, y, size: 8, font: italic })
-
-        const partyName = (bill.clientName || getClientName(bill.clientId)).toUpperCase()
-        const partyNameY = drawWrappedText(page, partyName, col.partyName, y, col.address - col.partyName - 5, italic, 7, rgb(0, 0, 0), 1)
-
-        const client = getClient(bill.clientId)
-        const address = (bill.clientAddress || client?.clientAddress || "").toUpperCase()
-        const addressY = drawWrappedText(page, address, col.address, y, col.amount - col.address - 5, italic, 7, rgb(0, 0, 0), 1)
-
-        const amtStr = `${Math.round(bill.totalAmount || 0)}.00`
-        const amtWidth = italic.widthOfTextAtSize(amtStr, 8)
-        page.drawText(amtStr, { x: col.amountRight - amtWidth, y, size: 8, font: italic })
-
-        const billAmount = bill.totalAmount || 0
-        groupTotal += billAmount
-        totalAmount += billAmount
-        totalInvoices += 1
-        y = Math.min(partyNameY, addressY) - 4
-      }
-
-      if (y < 60) {
-        page = pdfDoc.addPage([pageWidth, pageHeight])
-        y = pageHeight - margin - 20
-        y = drawTableHead(page, y)
-      }
-      y -= 2
-      page.drawLine({ start: { x: left, y: y + 8 }, end: { x: right, y: y + 8 }, thickness: 0.5, color: rgb(0.55, 0.55, 0.55) })
-      page.drawText(`Subtotal (${groupInvoiceCount} invoices):`, { x: left, y, size: 8, font: boldItalic })
-      const groupTotalStr = `${Math.round(groupTotal)}.00`
-      const groupTotalWidth = boldItalic.widthOfTextAtSize(groupTotalStr, 8)
-      page.drawText(groupTotalStr, { x: col.amountRight - groupTotalWidth, y, size: 8, font: boldItalic })
-      page.drawLine({ start: { x: left, y: y - 5 }, end: { x: right, y: y - 5 }, thickness: 0.5, color: rgb(0.55, 0.55, 0.55) })
-      y -= 12
-      y -= 4
-    }
-
-    if (y < 50) {
-      page = pdfDoc.addPage([pageWidth, pageHeight])
-      y = pageHeight - margin - 20
-    }
-
-    page.drawLine({ start: { x: left, y: y + 8 }, end: { x: right, y: y + 8 }, thickness: 1, color: rgb(0, 0, 0) })
-    const grandLabel = `Grand Total (${totalInvoices} invoices):`
-    const grandStr = `${Math.round(totalAmount)}.00`
-    const grandWidth = boldItalic.widthOfTextAtSize(grandStr, 10)
-    const grandLabelWidth = boldItalic.widthOfTextAtSize(grandLabel, 10)
-    page.drawText(grandLabel, { x: right - grandWidth - grandLabelWidth - 8, y, size: 10, font: boldItalic })
-    page.drawText(grandStr, { x: right - grandWidth, y, size: 10, font: boldItalic })
-
-    return await pdfDoc.save()
+    const details = { itemName: selectedItemName, itemCompany: selectedCompanyForItem || "All Companies" }
+    return createPdf("itemCompanyReport", createSalesReportData({ sales: itemCompanyReportData, details, companyInfo, dateFilter }))
   }
 
-  // ─────────────────────────────────────────────────────────────────
-  // PDF GENERATION: ITEM REPORT
-  // ─────────────────────────────────────────────────────────────────
-  const generateItemReportPdfBytes = async () => {
-    const companyInfo = await window.api.getCompanyInfo()
-    const { PDFDocument, rgb, StandardFonts } = await import("pdf-lib")
-    const pdfDoc = await PDFDocument.create()
-    enableUnicodeText(pdfDoc)
-
-    const pageWidth = 410
-    const pageHeight = 595.3
-    const margin = 20
-    const left = margin
-    const right = pageWidth - margin
-
-    let page = pdfDoc.addPage([pageWidth, pageHeight])
-    let y = pageHeight - margin
-
-    const font = await pdfDoc.embedFont(StandardFonts.Helvetica)
-    const bold = await pdfDoc.embedFont(StandardFonts.HelveticaBold)
-    const italic = await pdfDoc.embedFont(StandardFonts.TimesRomanItalic)
-    const boldItalic = await pdfDoc.embedFont(StandardFonts.TimesRomanBoldItalic)
-
-    const sanitize = (text) => (text || "").replace(/[\r\n]+/g, " ")
-
-    const companyName = sanitize(companyInfo.companyName || "Company Name")
-    const companyAddress = sanitize(companyInfo.companyAddress || "Address")
-    const ownerInfo = sanitize(`Owner: ${companyInfo.ownerName || ""} ${companyInfo.ownerPhone || "Phone"}`)
-
-    const nameSize = 14
-    const nameWidth = bold.widthOfTextAtSize(companyName, nameSize)
-    page.drawText(companyName, { x: (pageWidth - nameWidth) / 2, y, size: nameSize, font: bold })
-    y -= 15
-
-    const addrSize = 8
-    const addrWidth = bold.widthOfTextAtSize(companyAddress, addrSize)
-    page.drawText(companyAddress, { x: (pageWidth - addrWidth) / 2, y, size: addrSize, font: bold })
-    y -= 12
-
-    const ownerSize = 8
-    const ownerWidth = bold.widthOfTextAtSize(ownerInfo, ownerSize)
-    page.drawText(ownerInfo, { x: (pageWidth - ownerWidth) / 2, y, size: ownerSize, font: bold })
-    y -= 2
-    page.drawLine({ start: { x: left, y }, end: { x: right, y }, thickness: 1, color: rgb(0, 0, 0) })
-    y -= 2
-    page.drawLine({ start: { x: left, y }, end: { x: right, y }, thickness: 1, color: rgb(0, 0, 0) })
-    y -= 15
-
-    const reportTitle = "Item Report"
-    const titleWidth = bold.widthOfTextAtSize(reportTitle, 12)
-    page.drawText(reportTitle, { x: (pageWidth - titleWidth) / 2, y, size: 12, font: bold })
-    y -= 15
-
-    const productName = sanitize(selectedProductObj?.productName || "N/A")
-    const productCompany = sanitize(selectedProductObj?.companyName || "N/A")
-    const packing = sanitize(selectedProductObj?.containerSize || "")
-    page.drawText(`Product: ${productName} (${productCompany})`, { x: left, y, size: 9, font: boldItalic })
-    y -= 10
-    if (packing) {
-      page.drawText(`Packing : ${packing}`, { x: left, y, size: 9, font: italic })
-      y -= 10
-    }
-    page.drawLine({ start: { x: left, y }, end: { x: right, y }, thickness: 1, color: rgb(0, 0, 0) })
-    y -= 15
-
-    const col = {
-      invoiceNo: left,
-      date: left + 50,
-      partyName: left + 105,
-      address: left + 240,
-      quantity: left + 310,
-      amountRight: right - 5,
-      quantityRight: left + 310,
-    }
-
-    const drawTableHead = (currentPage, currentY) => {
-      currentPage.drawLine({
-        start: { x: left, y: currentY + 10 },
-        end: { x: right, y: currentY + 10 },
-        thickness: 1,
-        color: rgb(0, 0, 0),
-      })
-      currentPage.drawText("Invoice No.", { x: col.invoiceNo, y: currentY, size: 8, font: boldItalic })
-      currentPage.drawText("Date", { x: col.date, y: currentY, size: 8, font: boldItalic })
-      currentPage.drawText("Party Name", { x: col.partyName, y: currentY, size: 8, font: boldItalic })
-      currentPage.drawText("Address", { x: col.address, y: currentY, size: 8, font: boldItalic })
-      const quantityHeader = "Qty"
-      const quantityHeaderWidth = boldItalic.widthOfTextAtSize(quantityHeader, 8)
-      currentPage.drawText(quantityHeader, { x: col.quantityRight - quantityHeaderWidth, y: currentY, size: 8, font: boldItalic })
-      const amountHeader = "Amount"
-      const amountHeaderWidth = boldItalic.widthOfTextAtSize(amountHeader, 8)
-      currentPage.drawText(amountHeader, { x: col.amountRight - amountHeaderWidth, y: currentY, size: 8, font: boldItalic })
-      currentPage.drawLine({
-        start: { x: left, y: currentY - 5 },
-        end: { x: right, y: currentY - 5 },
-        thickness: 1,
-        color: rgb(0, 0, 0),
-      })
-      return currentY - 15
-    }
-
-    y = drawTableHead(page, y)
-
-    let totalQuantity = 0
-    let totalAmount = 0
-
-    for (const item of itemReportData) {
-      y -= 4
-      if (y < 80) {
-        page = pdfDoc.addPage([pageWidth, pageHeight])
-        y = pageHeight - margin - 20
-        y = drawTableHead(page, y)
-      }
-
-      const invoiceNo = String(item.billId).substring(0, 10)
-      page.drawText(invoiceNo, { x: col.invoiceNo, y, size: 8, font: italic })
-
-      const dateStr = configService.formatDate(item.billDate)
-      page.drawText(dateStr, { x: col.date, y, size: 8, font: italic })
-
-      const partyName = sanitize(item.clientName).toUpperCase()
-      const partyNameY = drawWrappedText(page, partyName, col.partyName, y, col.address - col.partyName - 5, italic, 7, rgb(0, 0, 0), 1)
-
-      const address = sanitize(item.clientAddress).toUpperCase()
-      const addressY = drawWrappedText(page, address, col.address, y, col.quantity - col.address - 5, italic, 7, rgb(0, 0, 0), 1)
-
-      const quantityText = String(item.quantity)
-      const quantityWidth = italic.widthOfTextAtSize(quantityText, 8)
-      page.drawText(quantityText, { x: col.quantityRight - quantityWidth, y, size: 8, font: italic })
-
-      const amountStr = item.isBonus ? "Free" : `${Math.round(item.amount)}.00`
-      const amountWidth = italic.widthOfTextAtSize(amountStr, 8)
-      page.drawText(amountStr, { x: col.amountRight - amountWidth, y, size: 8, font: italic })
-
-      totalQuantity += item.quantity
-      totalAmount += item.amount
-
-      y = Math.min(partyNameY, addressY)
-    }
-
-    if (y < 60) {
-      page = pdfDoc.addPage([pageWidth, pageHeight])
-      y = pageHeight - margin - 20
-    }
-
-    y -= 10
-    page.drawLine({ start: { x: left, y: y + 10 }, end: { x: right, y: y + 10 }, thickness: 1, color: rgb(0, 0, 0) })
-    page.drawLine({ start: { x: left, y: y + 9 }, end: { x: right, y: y + 9 }, thickness: 1, color: rgb(0, 0, 0) })
-
-    page.drawText(`Grand Total (${itemReportData.length} records):`, { x: left, y, size: 10, font: boldItalic })
-    const totalQuantityStr = String(totalQuantity)
-    const totalQuantityWidth = boldItalic.widthOfTextAtSize(totalQuantityStr, 10)
-    page.drawText(totalQuantityStr, { x: col.quantityRight - totalQuantityWidth, y, size: 10, font: boldItalic })
-    const totalAmountStr = `${Math.round(totalAmount)}.00`
-    const totalAmountWidth = boldItalic.widthOfTextAtSize(totalAmountStr, 10)
-    page.drawText(totalAmountStr, { x: col.amountRight - totalAmountWidth, y, size: 10, font: boldItalic })
-
-    return await pdfDoc.save()
-  }
-
-  // ─────────────────────────────────────────────────────────────────
-  // PDF GENERATION: ITEM COMPANY REPORT (NEW FEATURE)
-  // ─────────────────────────────────────────────────────────────────
-  const generateItemCompanyReportPdfBytes = async (
-    rows = itemCompanyReportData,
-    title = "Item Company Report",
-    itemLabel = selectedItemName,
-    companyLabel = selectedCompanyForItem
-  ) => {
-    const companyInfo = await window.api.getCompanyInfo()
-    const { PDFDocument, rgb, StandardFonts } = await import("pdf-lib")
-    const pdfDoc = await PDFDocument.create()
-    enableUnicodeText(pdfDoc)
-
-    const pageWidth = 595.3
-    const pageHeight = 841.9
-    const margin = 25
-    const left = margin
-    const right = pageWidth - margin
-
-    let page = pdfDoc.addPage([pageWidth, pageHeight])
-    let y = pageHeight - margin
-
-    const font = await pdfDoc.embedFont(StandardFonts.Helvetica)
-    const bold = await pdfDoc.embedFont(StandardFonts.HelveticaBold)
-    const italic = await pdfDoc.embedFont(StandardFonts.TimesRomanItalic)
-    const boldItalic = await pdfDoc.embedFont(StandardFonts.TimesRomanBoldItalic)
-
-    const sanitize = (text) => (text || "").replace(/[\r\n]+/g, " ")
-
-    const companyName = sanitize(companyInfo.companyName || "Company Name")
-    const companyAddress = sanitize(companyInfo.companyAddress || "Address")
-    const ownerInfo = sanitize(`Owner: ${companyInfo.ownerName || ""} ${companyInfo.ownerPhone || "Phone"}`)
-
-    const nameSize = 15
-    const nameWidth = bold.widthOfTextAtSize(companyName, nameSize)
-    page.drawText(companyName, { x: (pageWidth - nameWidth) / 2, y, size: nameSize, font: bold })
-    y -= 16
-
-    const addrSize = 8.5
-    const addrWidth = bold.widthOfTextAtSize(companyAddress, addrSize)
-    page.drawText(companyAddress, { x: (pageWidth - addrWidth) / 2, y, size: addrSize, font: bold })
-    y -= 13
-
-    const ownerSize = 8.5
-    const ownerWidth = bold.widthOfTextAtSize(ownerInfo, ownerSize)
-    page.drawText(ownerInfo, { x: (pageWidth - ownerWidth) / 2, y, size: ownerSize, font: bold })
-    y -= 3
-    page.drawLine({ start: { x: left, y }, end: { x: right, y }, thickness: 1, color: rgb(0, 0, 0) })
-    y -= 3
-    page.drawLine({ start: { x: left, y }, end: { x: right, y }, thickness: 1, color: rgb(0, 0, 0) })
-    y -= 16
-
-    const reportTitle = title
-    const titleWidth = bold.widthOfTextAtSize(reportTitle, 13)
-    page.drawText(reportTitle, { x: (pageWidth - titleWidth) / 2, y, size: 13, font: bold })
-    y -= 16
-
-    const filterLine = `Item: ${itemLabel}  |  Company: ${companyLabel || "All Companies"}  |  Date: ${dateFilter.from} to ${dateFilter.to}`
-    page.drawText(filterLine, { x: left, y, size: 9, font: boldItalic })
-    y -= 12
-    page.drawLine({ start: { x: left, y }, end: { x: right, y }, thickness: 0.8, color: rgb(0.2, 0.2, 0.2) })
-    y -= 14
-
-    const col = {
-      billNo: left,
-      date: left + 55,
-      partyName: left + 120,
-      phone: left + 250,
-      address: left + 325,
-      qty: left + 415,
-      rate: left + 445,
-      disc: left + 480,
-      amount: left + 515,
-    }
-
-    const drawTableHead = (currentPage, currentY) => {
-      currentPage.drawLine({
-        start: { x: left, y: currentY + 9 },
-        end: { x: right, y: currentY + 9 },
-        thickness: 1,
-        color: rgb(0, 0, 0),
-      })
-      currentPage.drawText("Bill #", { x: col.billNo, y: currentY, size: 8, font: boldItalic })
-      currentPage.drawText("Date", { x: col.date, y: currentY, size: 8, font: boldItalic })
-      currentPage.drawText("Party Name", { x: col.partyName, y: currentY, size: 8, font: boldItalic })
-      currentPage.drawText("Phone", { x: col.phone, y: currentY, size: 8, font: boldItalic })
-      currentPage.drawText("Address", { x: col.address, y: currentY, size: 8, font: boldItalic })
-      currentPage.drawText("Qty", { x: col.qty, y: currentY, size: 8, font: boldItalic })
-      currentPage.drawText("Rate", { x: col.rate, y: currentY, size: 8, font: boldItalic })
-      currentPage.drawText("Disc %", { x: col.disc, y: currentY, size: 8, font: boldItalic })
-      currentPage.drawText("Amount", { x: col.amount, y: currentY, size: 8, font: boldItalic })
-      currentPage.drawLine({
-        start: { x: left, y: currentY - 5 },
-        end: { x: right, y: currentY - 5 },
-        thickness: 1,
-        color: rgb(0, 0, 0),
-      })
-      return currentY - 14
-    }
-
-    y = drawTableHead(page, y)
-
-    let totalQuantity = 0
-    let totalAmount = 0
-
-    for (const item of rows) {
-      y -= 3
-      if (y < 70) {
-        page = pdfDoc.addPage([pageWidth, pageHeight])
-        y = pageHeight - margin - 20
-        y = drawTableHead(page, y)
-      }
-
-      page.drawText(`#${item.billId}`, { x: col.billNo, y, size: 7.5, font: italic })
-      page.drawText(configService.formatDate(item.billDate), { x: col.date, y, size: 7.5, font: italic })
-
-      const partyName = sanitize(item.clientName).toUpperCase()
-      const partyNameY = drawWrappedText(page, partyName, col.partyName, y, col.phone - col.partyName - 5, italic, 7, rgb(0, 0, 0), 1)
-
-      page.drawText(sanitize(item.clientPhone), { x: col.phone, y, size: 7, font: italic })
-
-      const address = sanitize(item.clientAddress).toUpperCase()
-      const addressY = drawWrappedText(page, address, col.address, y, col.qty - col.address - 5, italic, 7, rgb(0, 0, 0), 1)
-
-      page.drawText(String(item.quantity), { x: col.qty, y, size: 7.5, font: italic })
-      page.drawText(String(item.rate), { x: col.rate, y, size: 7.5, font: italic })
-
-      const discStr = item.extraDiscount ? `${item.discount}+${item.extraDiscount}%` : `${item.discount}%`
-      page.drawText(discStr, { x: col.disc, y, size: 7.5, font: italic })
-
-      const amountStr = item.isBonus ? "Free" : `${Math.round(item.total)}.00`
-      const amountWidth = font.widthOfTextAtSize(amountStr, 7.5)
-      page.drawText(amountStr, { x: right - amountWidth - 2, y, size: 7.5, font: italic })
-
-      totalQuantity += item.quantity
-      totalAmount += item.total
-
-      y = Math.min(partyNameY, addressY) - 3
-    }
-
-    if (y < 60) {
-      page = pdfDoc.addPage([pageWidth, pageHeight])
-      y = pageHeight - margin - 20
-    }
-
-    y -= 8
-    page.drawLine({ start: { x: left, y: y + 9 }, end: { x: right, y: y + 9 }, thickness: 1, color: rgb(0, 0, 0) })
-    page.drawLine({ start: { x: left, y: y + 8 }, end: { x: right, y: y + 8 }, thickness: 1, color: rgb(0, 0, 0) })
-
-    page.drawText("Total :", { x: col.address, y, size: 9, font: boldItalic })
-    page.drawText(String(totalQuantity), { x: col.qty, y, size: 9, font: boldItalic })
-    const totalAmountStr = `${Math.round(totalAmount)}.00`
-    const totalAmountWidth = bold.widthOfTextAtSize(totalAmountStr, 9)
-    page.drawText(totalAmountStr, { x: right - totalAmountWidth - 2, y, size: 9, font: boldItalic })
-
-    return await pdfDoc.save()
-  }
-
-  // Download PDF
-  const generateReportPdf = async () => {
-    try {
-      let pdfBytes
-      let fileName
-      const today = configService.getTodayIsoDate()
-
-      if (reportType === "daily") {
-        pdfBytes = await generateReportPdfBytes()
-        fileName = `DailySaleReport-${today}.pdf`
-      } else if (reportType === "company") {
-        if (!isCompanyReportSelectionValid()) {
-          toast.error("Please select a company first")
-          return
-        }
-        pdfBytes = await generateItemCompanyReportPdfBytes(companyReportData, "Company Item Report", "All Items", companyReportFilter)
-        fileName = `CompanyItemReport-${companyReportFilter.replace(/\s+/g, "_")}-${today}.pdf`
-      } else if (reportType === "item") {
-        if (!selectedProductObj) {
-          toast.error("Please select a product first")
-          return
-        }
-        pdfBytes = await generateItemReportPdfBytes()
-        fileName = `ItemReport-${(selectedProduct || "Product").replace(/\s+/g, "_")}-${today}.pdf`
-      } else if (reportType === "itemCompany") {
-        if (!selectedItemName) {
-          toast.error("Please select an item first")
-          return
-        }
-        pdfBytes = await generateItemCompanyReportPdfBytes()
-        const compTag = selectedCompanyForItem ? selectedCompanyForItem.replace(/\s+/g, "_") : "AllCompanies"
-        fileName = `ItemCompanyReport-${selectedItemName.replace(/\s+/g, "_")}-${compTag}-${today}.pdf`
-      }
-
-      const blob = new Blob([pdfBytes], { type: "application/pdf" })
-      const link = document.createElement("a")
-      link.href = URL.createObjectURL(blob)
-      link.download = fileName
-      document.body.appendChild(link)
-      link.click()
-      document.body.removeChild(link)
-      URL.revokeObjectURL(link.href)
-      toast.success("Report generated successfully")
-    } catch (error) {
-      console.error("Error generating report:", error)
-      toast.error("Failed to generate report")
-    }
-  }
-
-  // Print PDF (Open in System Viewer)
-  const printReportPdf = async () => {
-    try {
-      let pdfBytes
-      if (reportType === "daily") {
-        pdfBytes = await generateReportPdfBytes()
-      } else if (reportType === "company") {
-        if (!isCompanyReportSelectionValid()) {
-          toast.error("Please select a company first")
-          return
-        }
-        pdfBytes = await generateItemCompanyReportPdfBytes(companyReportData, "Company Item Report", "All Items", companyReportFilter)
-      } else if (reportType === "item") {
-        if (!selectedProductObj) {
-          toast.error("Please select a product first")
-          return
-        }
-        pdfBytes = await generateItemReportPdfBytes()
-      } else if (reportType === "itemCompany") {
-        if (!selectedItemName) {
-          toast.error("Please select an item first")
-          return
-        }
-        pdfBytes = await generateItemCompanyReportPdfBytes()
-      }
-
-      const blob = new Blob([pdfBytes], { type: "application/pdf" })
-
-      const base64String = await new Promise((resolve) => {
-        const reader = new FileReader()
-        reader.onloadend = () => resolve(reader.result.split(",")[1])
-        reader.readAsDataURL(blob)
-      })
-
-      if (window.api && window.api.openPdf) {
-        await window.api.openPdf(base64String)
-        toast.success("Opening Report...")
-      } else {
-        const blobUrl = URL.createObjectURL(blob)
-        const printWindow = window.open(blobUrl)
-
-        if (!printWindow) {
-          URL.revokeObjectURL(blobUrl)
-          toast.error("Popup blocked. Please allow popups to print.")
-          return
-        }
-
-        const cleanup = () => {
-          URL.revokeObjectURL(blobUrl)
-          printWindow.onbeforeunload = null
-          printWindow.onafterprint = null
-        }
-
-        printWindow.onload = () => {
-          printWindow.focus()
-          printWindow.print()
-        }
-        printWindow.onafterprint = cleanup
-        printWindow.onbeforeunload = cleanup
-      }
-    } catch (error) {
-      toast.error("Failed to open report")
-      console.error(error)
-    }
+  const getReportFileName = () => {
+    const today = configService.getTodayIsoDate()
+    const clean = (name) => (name || "").replace(/\s+/g, "_")
+    if (reportType === "daily") return `DailySaleReport-${today}.pdf`
+    if (reportType === "company") return `CompanyItemReport-${clean(companyReportFilter)}-${today}.pdf`
+    if (reportType === "item") return `ItemReport-${clean(selectedProduct || "Product")}-${today}.pdf`
+    return `ItemCompanyReport-${clean(selectedItemName)}-${clean(selectedCompanyForItem) || "AllCompanies"}-${today}.pdf`
   }
 
   const handleViewBill = () => {
@@ -1952,7 +1381,7 @@ function Reports() {
               {isGeneratingReport ? "Generating..." : "Generate Report"}
             </button>
             <button
-              onClick={printReportPdf}
+              onClick={() => openPdf(createReportPdf)}
               disabled={!reportGenerated || isGeneratingReport}
               className="flex-1 sm:flex-none flex items-center justify-center gap-2 bg-white border border-gray-300 hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed text-gray-700 px-5 py-2.5 rounded-xl font-bold transition-colors shadow-sm text-sm"
             >
@@ -1962,7 +1391,7 @@ function Reports() {
               Print Report
             </button>
             <button
-              onClick={generateReportPdf}
+              onClick={() => downloadPdf(createReportPdf, getReportFileName())}
               disabled={!reportGenerated || isGeneratingReport}
               className={`flex-1 sm:flex-none flex items-center justify-center gap-2 text-white px-5 py-2.5 rounded-xl font-bold transition-all shadow-md hover:shadow-lg disabled:opacity-50 disabled:cursor-not-allowed text-sm ${
                 reportType === "company"
@@ -2055,7 +1484,7 @@ function Reports() {
                                 </svg>
                                 View
                               </PermittedLink>
-                              <GeneratePdfButton bill={bill} />
+                              <GeneratePdfButton bill={bill} products={products} />
                             </div>
                           </td>
                         </tr>

@@ -6,6 +6,7 @@ import configService from "../services/ConfigService"
 import dataService from "../services/DataService"
 import { useSession } from "../hooks/useSession"
 import RoleManager from "./RoleManager"
+import BillDesigns from "./designer/BillDesigns"
 
 const EXPORT_FILES = {
   products: "products.json",
@@ -286,6 +287,7 @@ function Settings() {
 
   const tabs = [
     { id: "roles", label: "Manage Roles", allowed: session.isAdmin, icon: "M17 20h5v-2a4 4 0 00-5-3.87M9 20H4v-2a4 4 0 015-3.87m0 0a5 5 0 016 0M15 7a3 3 0 11-6 0 3 3 0 016 0z" },
+    { id: "designs", label: "Bill Design", allowed: session.isTechAdmin, icon: "M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" },
     { id: "company", label: "Company", allowed: can("company"), icon: "M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4" },
     { id: "database", label: "Database", allowed: can("clearData", "write"), icon: "M4 7v10c0 2.21 3.582 4 8 4s8-1.79 8-4V7M4 7c0 2.21 3.582 4 8 4s8-1.79 8-4M4 7c0-2.21 3.582-4 8-4s8 1.79 8 4" },
     { id: "backup", label: "Backup & Restore", allowed: can("backup"), icon: "M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" },
@@ -334,6 +336,7 @@ function Settings() {
 
         <div className="p-6 sm:p-8">
           {activeTab === "roles" && <RoleManager />}
+          {activeTab === "designs" && <BillDesigns />}
 
           {/* COMPANY TAB */}
           {activeTab === "company" && (

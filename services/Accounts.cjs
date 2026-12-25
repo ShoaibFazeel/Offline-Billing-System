@@ -130,7 +130,8 @@ function createAccounts(db) {
     if (rule === "signedIn") return
     if (session.mustChangePassword) throw new Error("Please choose a new password first")
     if (rule === "user") return
-    const allowed = rule === "admin" ? session.isAdmin : rule.some(([key, level]) => hasLevel(session.permissions, key, level))
+    const adminRules = { admin: session.isAdmin, techAdmin: session.isTechAdmin }
+    const allowed = Object.hasOwn(adminRules, rule) ? adminRules[rule] : rule.some(([key, level]) => hasLevel(session.permissions, key, level))
     if (!allowed) throw new Error("Your role does not allow this")
   }
 

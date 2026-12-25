@@ -167,6 +167,8 @@ function createWindow() {
   mainWindow = new BrowserWindow({
     width: 1200,
     height: 800,
+    // Windows draws a white line under a visible menu in dark mode. The Alt key still shows the menu.
+    autoHideMenuBar: true,
     webPreferences: {
       nodeIntegration: false,
       contextIsolation: true,
@@ -616,6 +618,17 @@ handle("get-company-info", () => getCompanyInfo())
 handle("update-company-info", async (event, companyInfo) => {
   run("INSERT OR REPLACE INTO settings(type,data) VALUES('company-info',?)", [JSON.stringify(companyInfo)])
   return 1
+})
+
+/** The designs that Tech Admin changed, or null. The screens fill in the default templates. */
+handle("get-print-designs", () => {
+  const row = queryOne("SELECT data FROM settings WHERE type='print-designs'")
+  return row ? JSON.parse(row.data) : null
+})
+
+handle("save-print-designs", (event, designs) => {
+  if (!designs || typeof designs !== "object" || Array.isArray(designs)) throw new Error("These designs are not valid")
+  run("INSERT OR REPLACE INTO settings(type,data) VALUES('print-designs',?)", [JSON.stringify(designs)])
 })
 
 function getAppConfig() {
