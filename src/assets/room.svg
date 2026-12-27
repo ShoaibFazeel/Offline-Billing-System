@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 1000" preserveAspectRatio="xMidYMid slice">
+  <defs>
+    <linearGradient id="wall" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#a89886"/><stop offset=".5" stop-color="#cbbca9"/><stop offset="1" stop-color="#8d7a67"/>
+    </linearGradient>
+    <linearGradient id="light" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#fdf8ee"/><stop offset="1" stop-color="#e4d3bb"/>
+    </linearGradient>
+    <linearGradient id="floor" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#57483b"/><stop offset=".6" stop-color="#9a806a"/><stop offset="1" stop-color="#6b5746"/>
+    </linearGradient>
+    <filter id="blur" x="-10%" y="-10%" width="120%" height="120%"><feGaussianBlur stdDeviation="13"/></filter>
+  </defs>
+  <rect width="1600" height="1000" fill="url(#wall)"/>
+  <g filter="url(#blur)">
+    <path d="M940 40h500v560H940z" fill="url(#light)"/>
+    <path d="M1096 40h16v560h-16zM1268 40h16v560h-16zM940 300h500v14H940z" fill="#8a7563"/>
+    <path d="M880 0h70v690h-70zM1430 0h80v690h-80z" fill="#d9ccbb"/>
+    <path d="M-40 60h330v600H-40z" fill="#4b3d32"/>
+    <path d="M-20 90h290v110H-20zM-20 224h290v120H-20zM-20 368h290v120H-20zM-20 512h290v120H-20z" fill="#76614f"/>
+    <path d="M10 110h52v90H10zM70 128h34v72H70zM190 116h60v84h-60zM30 262h92v82H30zM180 250h30v94h-30zM60 398h44v90H60zM116 410h100v78H116zM20 540h80v92H20z" fill="#c9b195"/>
+    <path d="M216 250h36v94h-36zM112 98h28v102h-28z" fill="#1f6d60"/>
+    <path d="M-40 690h1680v330H-40z" fill="url(#floor)"/>
+    <path d="M980 700l420-10 160 310H860z" fill="#d6bb98" opacity=".75"/>
+    <path d="M330 560q0-60 60-60h420q60 0 60 60v240H330z" fill="#3a322c"/>
+    <path d="M360 610h230v110H360zM606 610h230v110H606z" fill="#574b41"/>
+    <path d="M1500 420q-60-140-10-250 30 90 24 200 40-130 110-160-20 130-84 230l-6 210h-24z" fill="#33574a"/>
+    <path d="M690 0h6v150h-6z" fill="#3a322c"/><path d="M620 210q10-70 73-70t73 70z" fill="#f6e3bf"/>
+  </g>
+</svg>

@@ -1,0 +1,2 @@
+Figtree, Copyright The Figtree Project Authors (https://github.com/erikdkennedy/figtree)
+SIL Open Font License, Version 1.1: https://openfontlicense.org

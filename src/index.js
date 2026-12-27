@@ -1,22 +1,16 @@
-import React from "react"
+import { StrictMode } from "react"
 import { createRoot } from "react-dom/client"
 import App from "./App"
 import "./index.css"
-
-// Use createRoot instead of ReactDOM.render (React 18 approach)
-// Initialize ConfigService before rendering the app
 import configService from "./services/ConfigService"
 
-const container = document.getElementById("root")
-const root = createRoot(container)
+const root = createRoot(document.getElementById("root"))
 
+// The date format has to be known before the first screen is drawn
 configService.init().then(() => {
   root.render(
-    <React.StrictMode>
+    <StrictMode>
       <App />
-    </React.StrictMode>,
+    </StrictMode>,
   )
 })
-
-// Log to confirm the script is running
-console.log("React app initialized")
