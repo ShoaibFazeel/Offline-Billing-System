@@ -31,6 +31,15 @@ jobs:
       - name: Build React bundle
         run: npm run build-react
 
+      # electron-builder uploads files side by side, and makes two releases when none exists yet
+      - name: Create the draft release
+        shell: bash
+        run: |
+          gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1 ||
+            gh release create "$GITHUB_REF_NAME" --draft --verify-tag --title "${GITHUB_REF_NAME#v}" --notes ""
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
       - name: Build and publish release
         run: npx electron-builder --win --x64 --publish always
         env:
